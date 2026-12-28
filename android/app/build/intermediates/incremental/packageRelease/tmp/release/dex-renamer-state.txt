@@ -1,0 +1,4 @@
+#Mon Dec 28 22:09:45 MSK 2026
+base.0=D\:\\Downloads\\stenbrowser-private-arena-40e5540c-stenbrowser\\stenbrowser-private-arena-40e5540c-stenbrowser\\android\\app\\build\\intermediates\\dex\\release\\mergeDexRelease\\classes.dex
+renamed.0=classes.dex
+path.0=classes.dex

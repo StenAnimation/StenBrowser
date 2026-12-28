@@ -1,0 +1,7 @@
+ru.stenanimation.stenbrowser.app-pngs-0 D:\Downloads\stenbrowser-private-arena-40e5540c-stenbrowser\stenbrowser-private-arena-40e5540c-stenbrowser\android\app\build\generated\res\pngs\release
+ru.stenanimation.stenbrowser.app-resValues-1 D:\Downloads\stenbrowser-private-arena-40e5540c-stenbrowser\stenbrowser-private-arena-40e5540c-stenbrowser\android\app\build\generated\res\resValues\release
+ru.stenanimation.stenbrowser.app-packageReleaseResources-2 D:\Downloads\stenbrowser-private-arena-40e5540c-stenbrowser\stenbrowser-private-arena-40e5540c-stenbrowser\android\app\build\intermediates\incremental\release\packageReleaseResources\merged.dir
+ru.stenanimation.stenbrowser.app-packageReleaseResources-3 D:\Downloads\stenbrowser-private-arena-40e5540c-stenbrowser\stenbrowser-private-arena-40e5540c-stenbrowser\android\app\build\intermediates\incremental\release\packageReleaseResources\stripped.dir
+ru.stenanimation.stenbrowser.app-release-4 D:\Downloads\stenbrowser-private-arena-40e5540c-stenbrowser\stenbrowser-private-arena-40e5540c-stenbrowser\android\app\build\intermediates\merged_res\release\mergeReleaseResources
+ru.stenanimation.stenbrowser.app-main-5 D:\Downloads\stenbrowser-private-arena-40e5540c-stenbrowser\stenbrowser-private-arena-40e5540c-stenbrowser\android\app\src\main\res
+ru.stenanimation.stenbrowser.app-release-6 D:\Downloads\stenbrowser-private-arena-40e5540c-stenbrowser\stenbrowser-private-arena-40e5540c-stenbrowser\android\app\src\release\res

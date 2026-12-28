@@ -1,0 +1,20 @@
+{
+    "logs": [
+        {
+            "outputFile": "ru.stenanimation.stenbrowser.app-mergeReleaseResources-2:/values-v27/values-v27.xml",
+            "map": [
+                {
+                    "source": "D:\\Downloads\\stenbrowser-private-arena-40e5540c-stenbrowser\\stenbrowser-private-arena-40e5540c-stenbrowser\\android\\app\\src\\main\\res\\values-v27\\styles.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endLines": "11",
+                        "endColumns": "12",
+                        "endOffsets": "629"
+                    }
+                }
+            ]
+        }
+    ]
+}

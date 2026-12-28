@@ -1,0 +1,55 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'ru.stenanimation.stenbrowser'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "ru.stenanimation.stenbrowser"
+        minSdk 24
+        targetSdk 34
+        versionCode 206
+        versionName "2.0.2"
+    }
+
+    signingConfigs {
+        compat {
+            storeFile file("${System.getProperty('user.home')}/.android/debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+            enableV1Signing true
+            enableV2Signing true
+            enableV3Signing true
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix ""
+            signingConfig signingConfigs.compat
+        }
+        release {
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.compat
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    // Pure Android SDK — zero external dependencies for fast, tiny, reliable APK builds
+}

@@ -1,0 +1,38 @@
+{
+    "logs": [
+        {
+            "outputFile": "ru.stenanimation.stenbrowser.app-mergeReleaseResources-2:/values/values.xml",
+            "map": [
+                {
+                    "source": "D:\\Downloads\\stenbrowser-private-arena-40e5540c-stenbrowser\\stenbrowser-private-arena-40e5540c-stenbrowser\\android\\app\\src\\main\\res\\values\\styles.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endLines": "9",
+                        "endColumns": "12",
+                        "endOffsets": "499"
+                    },
+                    "to": {
+                        "startLines": "3",
+                        "startColumns": "4",
+                        "startOffsets": "104",
+                        "endLines": "10",
+                        "endColumns": "12",
+                        "endOffsets": "548"
+                    }
+                },
+                {
+                    "source": "D:\\Downloads\\stenbrowser-private-arena-40e5540c-stenbrowser\\stenbrowser-private-arena-40e5540c-stenbrowser\\android\\app\\src\\main\\res\\values\\strings.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endColumns": "48",
+                        "endOffsets": "99"
+                    }
+                }
+            ]
+        }
+    ]
+}
