@@ -17,7 +17,7 @@ dotnet $csc @opt /out:..\build\IconMaker.exe IconMaker.cs
 if ($LASTEXITCODE) { throw "Icon compiler error" }
 $builder=Start-Process -FilePath ..\build\IconMaker.exe -WindowStyle Hidden -WorkingDirectory $PSScriptRoot -Wait -PassThru
 if ($builder.ExitCode) { throw "Icon build error" }
-$opt += @("/win32icon:..\build\StenBrowser.ico","/win32manifest:StenBrowser.manifest","/resource:valley.png,valley","/resource:Mark.txt,mark","/resource:$wv\runtimes\win-x64\native\WebView2Loader.dll,loader","/resource:$wv\LICENSE.txt,license","/resource:$wv\NOTICE.txt,notice")
+$opt += @("/win32icon:..\build\StenBrowser.ico","/win32manifest:StenBrowser.manifest","/resource:valley.png,valley","/resource:Mark.txt,mark","/resource:fonts\Onest-Regular.ttf,font_onest_400","/resource:fonts\Onest-Medium.ttf,font_onest_500","/resource:fonts\Onest-SemiBold.ttf,font_onest_600","/resource:fonts\Onest-Bold.ttf,font_onest_700","/resource:$wv\runtimes\win-x64\native\WebView2Loader.dll,loader","/resource:$wv\LICENSE.txt,license","/resource:$wv\NOTICE.txt,notice")
 foreach ($dll in "Microsoft.Web.WebView2.Core","Microsoft.Web.WebView2.Wpf") {
     $opt += @("/reference:$lib\$dll.dll","/resource:$lib\$dll.dll,$dll.dll")
 }

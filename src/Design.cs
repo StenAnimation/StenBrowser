@@ -32,7 +32,7 @@ namespace StenBrowser {
         ("Лаванда","#8E6CEF","#7855DB","#FFFFFF","#E9E1FF","#2B2142"),
         ("Графит","#4A4C46","#363833","#FFFFFF","#E6E5E0","#323430"),
     };
-    public static readonly string[] FontNames = { "Segoe UI", "Calibri", "Georgia", "Consolas" };
+    public static readonly string[] FontNames = { "Onest", "Segoe UI", "Calibri", "Georgia", "Consolas" };
 
     public static bool IsDark { get; private set; }
     public static bool AnimationsEnabled { get; set; } = true;
@@ -66,7 +66,19 @@ namespace StenBrowser {
     public static Brush ScrollThumb { get; private set; }=ColorOf("#45686862");
     public static Brush ScrollThumbHot { get; private set; }=ColorOf("#80686862");
 
-    public static FontFamily Font { get; private set; }=new FontFamily("Segoe UI");
+    public static FontFamily Font { get; private set; }=LoadFont("Onest");
+    static FontFamily LoadFont(string name) {
+        if(name=="Onest") {
+            try {
+                if(!string.IsNullOrEmpty(Boot.FontsDir) && Directory.Exists(Boot.FontsDir)) {
+                    var dir=Boot.FontsDir.TrimEnd(System.IO.Path.DirectorySeparatorChar,System.IO.Path.AltDirectorySeparatorChar)+System.IO.Path.DirectorySeparatorChar;
+                    return new FontFamily(new Uri(dir,UriKind.Absolute),"./#Onest");
+                }
+            } catch {}
+            return new FontFamily("Segoe UI");
+        }
+        return new FontFamily(name);
+    }
 
     public static double R(double baseRadius) {
         if(baseRadius<=0) return 0;
@@ -183,7 +195,7 @@ namespace StenBrowser {
         if(accentIndex<0 || accentIndex>=Accents.Length) accentIndex=0;
         if(fontIndex<0 || fontIndex>=FontNames.Length) fontIndex=0;
         var ac=Accents[accentIndex];
-        Font=new FontFamily(FontNames[fontIndex]);
+        Font=LoadFont(FontNames[fontIndex]);
         Gold=ColorOf(ac.Hex);
         GoldHot=ColorOf(ac.HotHex);
         AccentInk=ColorOf(ac.InkHex);

@@ -20,12 +20,13 @@ using Microsoft.Web.WebView2.Core;
 [assembly:AssemblyTitle("StenBrowser")]
 [assembly:AssemblyProduct("StenBrowser")]
 [assembly:AssemblyDescription("Браузер StenBrowser")]
-[assembly:AssemblyVersion("2.0.1.0")]
-[assembly:AssemblyFileVersion("2.0.1.0")]
+[assembly:AssemblyVersion("2.0.2.0")]
+[assembly:AssemblyFileVersion("2.0.2.0")]
 
 namespace StenBrowser {
  static class Boot {
-    public const string CurrentVersion = "2.0.1";
+    public const string CurrentVersion = "2.0.2";
+    public static string FontsDir { get; private set; } = "";
     public const string UpdateVersionUrl = "https://stenanimation.ru/stenbrowser/version.txt";
     public const string UpdateExeUrl = "https://stenanimation.ru/stenbrowser/StenBrowser.exe";
     public static string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StenBrowser");
@@ -57,6 +58,20 @@ namespace StenBrowser {
                 File.WriteAllBytes(temp,bytes);
                 if(File.Exists(file)) File.Replace(temp,file,null); else File.Move(temp,file);
             }
+            // Extract bundled Onest logo font files for WPF FontFamily
+            try {
+                var fdir=Path.Combine(Root,"Runtime","fonts");
+                Directory.CreateDirectory(fdir);
+                var fmap=new[]{("font_onest_400","Onest-Regular.ttf"),("font_onest_500","Onest-Medium.ttf"),("font_onest_600","Onest-SemiBold.ttf"),("font_onest_700","Onest-Bold.ttf")};
+                foreach(var fm in fmap) {
+                    var fb=Bytes(fm.Item1);
+                    if(fb!=null && fb.Length>0) {
+                        var fp=Path.Combine(fdir,fm.Item2);
+                        if(!File.Exists(fp) || !File.ReadAllBytes(fp).SequenceEqual(fb)) File.WriteAllBytes(fp,fb);
+                    }
+                }
+                FontsDir=fdir;
+            } catch {}
             Run(loader);
         } catch(Exception ex) {
 #if QA
