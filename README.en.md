@@ -26,7 +26,7 @@
 
 <br>
 
-[⬇️ Download StenBrowser.exe](https://stenanimation.ru/stenbrowser/StenBrowser.exe) · [🌐 Website](https://stenanimation.ru/) · [🔒 Privacy Policy](rules.html) · [📄 Terms of Use](terms.html) · [💬 Support](https://t.me/stenbrowser_support_bot)
+[⬇️ Download StenBrowser.exe](https://stenanimation.ru/stenbrowser/StenBrowser.exe) · [🌐 Website](https://stenanimation.ru/) · [🔒 Privacy Policy](rules.html) · [📄 Terms of Use](terms.html) · [✉️ Support](mailto:stenbrowser@stenanimation.ru)
 
 </div>
 
@@ -173,7 +173,7 @@ stenbrowser/
 - **Official page**: [stenanimation.ru/stenbrowser](https://stenanimation.ru/stenbrowser/)
 - **Direct download**: [StenBrowser.exe](https://stenanimation.ru/stenbrowser/StenBrowser.exe)
 - **Legal**: [Privacy Policy](rules.html) · [Terms of Use](terms.html)
-- **Telegram support**: [@stenbrowser_support_bot](https://t.me/stenbrowser_support_bot) (14:00–21:00)
+- **Support email**: [stenbrowser@stenanimation.ru](mailto:stenbrowser@stenanimation.ru) (14:00–21:00)
 
 <div align="center">
 <sub>Made with 💛 by StenAnimation · <a href="README.md">Читать на русском</a></sub>
