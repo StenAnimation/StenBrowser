@@ -19,7 +19,7 @@ public final class StartPage {
         String acInk = String.format("#%06X", (0xFFFFFF & AppData.contrastOn(accent)));
         int wMode = isPrivate ? 2 : wallpaperMode;
         if (wMode == 3 && (customWallDataUrl == null || customWallDataUrl.isEmpty())) wMode = 0;
-        boolean darkWall = isPrivate || wMode == 2 || wMode == 3 || (wMode == 0 && dark);
+        boolean darkWall = isPrivate || wMode >= 2 || (wMode == 0 && dark);
         String barBg = dark ? "#282A25" : "#FFFFFF";
         String barInk = dark ? "#F3F1E8" : "#20201D";
         String barMuted = dark ? "#8E8D85" : "#73736E";
@@ -32,7 +32,7 @@ public final class StartPage {
         String labelColor = (wMode == 1) ? "#20201D" : "#FFFFFF";
         int effDim = (wMode == 0 && dark) ? Math.max(34, wallpaperDim) : wallpaperDim;
         String dimAlpha = String.format(java.util.Locale.US, "%.2f", Math.min(210, effDim * 2.55) / 255.0);
-        String scrim = (wMode == 0 || wMode == 3)
+        String scrim = (wMode == 0 || wMode >= 3)
                 ? "rgba(18,19,16," + dimAlpha + ")"
                 : "rgba(0,0,0,0)";
         String engineKind = ENGINE_KINDS[AppData.clamp(engineIndex, 0, ENGINE_KINDS.length - 1)];
@@ -65,6 +65,10 @@ public final class StartPage {
             bodyBg = "background:linear-gradient(153deg,#FFF5CA 0%,#FFCE3B 100%);";
         } else if (wMode == 2) {
             bodyBg = "background:linear-gradient(163deg,#373935 0%,#171916 100%);";
+        } else if (wMode == 4) {
+            bodyBg = "background:linear-gradient(180deg,#1d123de0,#432267b3 50%,#160f32dd),url('valley.jpg') center bottom / cover no-repeat;";
+        } else if (wMode == 5) {
+            bodyBg = "background:radial-gradient(ellipse at 80% 15%,#27d8a575,transparent 45%),linear-gradient(155deg,#061737ee,#0e5566ba 53%,#04142deb),url('valley.jpg') center bottom / cover no-repeat;";
         } else if (wMode == 3) {
             bodyBg = "background:#1C1E17 url('" + customWallDataUrl + "') center center / cover no-repeat;";
         } else {

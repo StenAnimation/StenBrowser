@@ -20,7 +20,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 public final class AppData {
-    public static final String APP_VERSION = "2.0.2";
+    public static final String APP_VERSION = "2.0.3";
     public static final String UPDATE_VERSION_URL = "https://stenanimation.ru/stenbrowser/version.txt";
     public static final String SITE_URL = "https://stenanimation.ru/stenbrowser/";
     public static final String GITHUB_URL = "https://github.com/StenAnimation/StenBrowser";
@@ -108,7 +108,7 @@ public final class AppData {
         public int themeMode;     // 0=system, 1=light, 2=dark
         public int accentIndex;   // 0..6
         public int engineIndex;   // 0..4
-        public int wallpaperMode; // 0=valley, 1=yellow, 2=dark, 3=custom
+        public int wallpaperMode; // 0=valley, 1=yellow, 2=dark, 3=custom, 4=dusk, 5=north
         public int wallpaperDim;  // 0..80
         public boolean barBottom; // true=bottom, false=top
         public boolean adBlock;
@@ -124,13 +124,53 @@ public final class AppData {
         public final List<LinkItem> downloads = new ArrayList<>();
         public final List<String> savedTabs = new ArrayList<>();
 
+        public final List<String> spaces = new ArrayList<>();
+        public String space;
+        private String key(String name) { return "space." + Uri.encode(space) + "." + name; }
+        public void activate(String name) {
+            space = name;
+            if (!spaces.contains(name)) spaces.add(name);
+            pins.clear();
+            if (sp.contains(key("pins"))) loadList(sp.getString(key("pins"), "[]"), pins);
+            else seedDefaultPins();
+            savedTabs.clear();
+            loadStrings(sp.getString(key("tabs"), "[]"), savedTabs);
+            engineIndex = sp.getInt(key("engine"), 0);
+            wallpaperMode = sp.getInt(key("wallpaper"), 0);
+            themeMode = sp.getInt(key("theme"), 2);
+            accentIndex = sp.getInt(key("accent"), 0);
+            save();
+        }
+        public List<String> folders() {
+            List<String> names = new ArrayList<>();
+            loadStrings(sp.getString(key("folders"), "[]"), names);
+            return names;
+        }
+        public List<String> folder(String name) {
+            List<String> urls = new ArrayList<>();
+            loadStrings(sp.getString(key("folder." + name), "[]"), urls);
+            return urls;
+        }
+        public void putFolder(String name, List<String> urls) {
+            List<String> names = folders();
+            SharedPreferences.Editor ed = sp.edit();
+            if (urls.isEmpty()) {
+                names.remove(name);
+                ed.remove(key("folder." + name));
+            } else {
+                if (!names.contains(name)) names.add(name);
+                ed.putString(key("folder." + name), stringsToJson(urls));
+            }
+            ed.putString(key("folders"), stringsToJson(names)).apply();
+        }
+
         public Prefs(Context ctx) {
             sp = ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
             int uiVersion = sp.getInt("uiVersion", 0);
             themeMode = sp.getInt("themeMode", 2);
             accentIndex = clamp(sp.getInt("accentIndex", 0), 0, ACCENT_COLORS.length - 1);
             engineIndex = clamp(sp.getInt("engineIndex", 0), 0, ENGINE_NAMES.length - 1);
-            wallpaperMode = clamp(sp.getInt("wallpaperMode", 0), 0, 3);
+            wallpaperMode = clamp(sp.getInt("wallpaperMode", 0), 0, 5);
             wallpaperDim = clamp(sp.getInt("wallpaperDim", 34), 0, 80);
             barBottom = uiVersion < 2 ? false : sp.getBoolean("barBottom", false);
             adBlock = sp.getBoolean("adBlock", true);
@@ -142,8 +182,11 @@ public final class AppData {
             String defLang = Arrays.asList(LANG_CODES).contains(sys) ? sys : "ru";
             lang = sp.getString("lang", defLang);
 
+            space = sp.getString("activeSpace", "Основное");
+            loadStrings(sp.getString("spaces", "[]"), spaces);
+            if (!spaces.contains(space)) spaces.add(space);
             loadList(sp.getString("pins", null), pins);
-            if (pins.isEmpty() || uiVersion < 2) {
+            if (!sp.contains("pins") || uiVersion < 2) {
                 if (looksLikeOldDefaultPins(pins) || pins.isEmpty()) {
                     pins.clear();
                     seedDefaultPins();
@@ -176,6 +219,14 @@ public final class AppData {
         public void save() {
             sp.edit()
                     .putInt("uiVersion", 2)
+                    .putString("activeSpace", space)
+                    .putString("spaces", stringsToJson(spaces))
+                    .putString(key("pins"), toJson(pins))
+                    .putString(key("tabs"), stringsToJson(savedTabs))
+                    .putInt(key("engine"), engineIndex)
+                    .putInt(key("wallpaper"), wallpaperMode)
+                    .putInt(key("theme"), themeMode)
+                    .putInt(key("accent"), accentIndex)
                     .putInt("themeMode", themeMode)
                     .putInt("accentIndex", accentIndex)
                     .putInt("engineIndex", engineIndex)

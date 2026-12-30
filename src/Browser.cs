@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
@@ -17,6 +18,8 @@ using System.Windows.Interop;
 using System.Windows.Shell;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Data;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Microsoft.Web.WebView2.Core;
@@ -213,6 +216,7 @@ namespace StenBrowser {
     public TextBlock Time,Date,Greeting;
     public string Url="",Title="Новая вкладка",Pending,BackFromHome;
     public bool Private,Busy,Muted,Audio,Closed,Closing,Animating,IsHome=true,IsSettings,Pinned,AllowLocal,Sleeping,Translated;
+    public int SpaceId=0,FolderId=0;
     public long LastActive=DateTime.UtcNow.Ticks;
     public ImageSource Icon;
     public CoreWebView2 Core => Web?.CoreWebView2;
@@ -264,13 +268,25 @@ namespace StenBrowser {
     readonly Border loadingBar=new Border{Width=180,Height=2.5,HorizontalAlignment=H.Left,CornerRadius=new CornerRadius(1.5),Background=Gold};
     readonly Border translateBar=Box(null,Paper);
     readonly Border updateBar=Box(null,Paper);
+    readonly Border orderBar=Box(null,Paper);
+    OrderSpacesWindow spacesWindow;
+    TorWindow torWindow;
+    readonly HashSet<int> expandedFolders=new HashSet<int>();
+    TextBlock orderText;
+    Button orderCleanBtn,orderDomainBtn;
+    int orderDismissedFor=-1;
+    string orderModalSpaceName="",orderModalEmoji="✨",orderModalColor="#3B8FF5";
+    WrapPanel emojiPicker,colorPicker;
     TextBlock updateText;
     ProgressBar updateProgress;
     Button updateBtn;
     static readonly HttpClient UpdateClient=new HttpClient{Timeout=TimeSpan.FromSeconds(120)};
     static readonly Regex VersionPattern=new Regex(@"^\d+(\.\d+){1,3}(-[A-Za-z0-9.\-]+)?$");
     static string updateAvailableVersion;
-    static bool updateDismissed, updateCheckedOnce, updateInstalling;
+    static bool updateDismissed, updateInstalling;
+#if !QA
+    static bool updateCheckedOnce;
+#endif
     static double updatePercent;
     static string updateStatusText;
     readonly Border sideSplitterHost=new Border{Width=5,Background=Clear,Cursor=Cursors.SizeWE};
@@ -307,10 +323,12 @@ namespace StenBrowser {
         initialTransfer=initial;
         initialArgs=launchArgs;
         prefs=OpenWindows.Count>0?OpenWindows[0].prefs:Preferences.Load();
+        MigrateVestigialSeedSpaces();
         ApplyPaletteFromPrefs();
         OpenWindows.Add(this);
 
-        Title="StenBrowser";FontFamily=UI.Font;Foreground=Ink;Background=BarBg;
+        Title="StenBrowser";
+        ApplyChromePalette();
         MinWidth=730;MinHeight=545;
         Width=Math.Max(MinWidth,Math.Min(prefs.Width,SystemParameters.WorkArea.Width));
         Height=Math.Max(MinHeight,Math.Min(prefs.Height,SystemParameters.WorkArea.Height));
@@ -334,6 +352,7 @@ namespace StenBrowser {
 
         top=TopBar();nav=NavigationBar();
         DockPanel.SetDock(top,Dock.Top);layout.Children.Add(top);
+        DockPanel.SetDock(orderBar,Dock.Top);layout.Children.Add(orderBar);
         DockPanel.SetDock(nav,Dock.Top);layout.Children.Add(nav);
         DockPanel.SetDock(updateBar,Dock.Top);layout.Children.Add(updateBar);
         DockPanel.SetDock(bookmarksBar,Dock.Top);layout.Children.Add(bookmarksBar);
@@ -343,20 +362,23 @@ namespace StenBrowser {
         updateBar.BorderBrush=NavBorder;updateBar.BorderThickness=new Thickness(0,0,0,1);
         updateBar.Visibility=Vis.Collapsed;
         BuildUpdateBar();
+        orderBar.BorderThickness=new Thickness(0,0,0,1);
+        orderBar.Visibility=Vis.Collapsed;
+        BuildOrderBar();
 
-        bookmarksBar.BorderBrush=NavBorder;bookmarksBar.BorderThickness=new Thickness(0,0,0,1);
+        bookmarksBar.BorderThickness=new Thickness(0,0,0,1);
         bookmarksBar.Visibility=Vis.Collapsed;
         bookmarksBar.AllowDrop=true;
         bookmarksBar.DragOver+=BookmarksBarDragOver;
         bookmarksBar.Drop+=BookmarksBarDrop;
         BuildBookmarksBar();
 
-        translateBar.BorderBrush=NavBorder;translateBar.BorderThickness=new Thickness(0,0,0,1);
+        translateBar.BorderThickness=new Thickness(0,0,0,1);
         translateBar.Visibility=Vis.Collapsed;
 
         sideSplitter.Visibility=Vis.Collapsed;
         Place(body,sideSplitter,1);
-        sidebar.Width=346;sidebar.Visibility=Vis.Collapsed;sidebar.BorderThickness=new Thickness(1,0,0,0);sidebar.BorderBrush=Quiet;
+        sidebar.Width=346;sidebar.Visibility=Vis.Collapsed;sidebar.BorderThickness=new Thickness(1,0,0,0);
         Place(body,sidebar,2);
 
         StateChanged+=(s,e)=>FitFrame();
@@ -385,22 +407,47 @@ namespace StenBrowser {
                 Select(t);
             } else {
                 if(prefs.Restore || prefs.StartupMode==1) {
-                    var pinnedSet=new HashSet<string>(prefs.PinnedUrls??new List<string>());
-                    foreach(var raw in prefs.Session.Take(60).ToArray()) {
-                        var target=Addresses.Web(raw);
-                        if(target==null) continue;
-                        var nt=NewTab(target,false,false,pinnedSet.Contains(target));
-                        if(!prefs.LazyRestore) LoadPending(nt);
+                    var order=(prefs.OrderSession??new List<OrderSessionItem>()).ToArray();
+                    if(order.Length>0) {
+                        foreach(var item in order.Take(120)) {
+                            var target=Addresses.Web(item.Url);
+                            if(target==null) continue;
+                            var nt=NewTab(target,false,false,item.Pinned);
+                            int sp=item.SpaceId;
+                            if(sp<=0 || !prefs.Spaces.Any(s=>s.Id==sp)) sp=prefs.CurrentSpaceId;
+                            nt.SpaceId=sp;
+                            nt.FolderId=item.FolderId;
+                            if(item.LastActive>0) nt.LastActive=item.LastActive;
+                            if(!prefs.LazyRestore) LoadPending(nt);
+                        }
+                    } else {
+                        var pinnedSet=new HashSet<string>(prefs.PinnedUrls??new List<string>());
+                        foreach(var raw in (prefs.Session??new List<string>()).Take(60).ToArray()) {
+                            var target=Addresses.Web(raw);
+                            if(target==null) continue;
+                            var nt=NewTab(target,false,false,pinnedSet.Contains(target));
+                            if(!prefs.LazyRestore) LoadPending(nt);
+                        }
                     }
                 } else if(prefs.StartupMode==2) {
                     var start=Addresses.Web(prefs.StartupUrl);
                     if(start!=null) NewTab(start,false,true);
                 }
+                if(!prefs.ClearOnExit) {
+                    foreach(var space in prefs.Spaces)foreach(var url in space.PinnedSites) {
+                        if(Addresses.Web(url)==null || tabs.Any(t=>t.SpaceId==space.Id && t.Pinned && t.Url==url))continue;
+                        NewTab(url,false,false,true).SpaceId=space.Id;
+                    }
+                }
                 openedFromArgs=OpenStartupArgs(initialArgs);
             }
             if(tabs.Count==0)NewTab();
             else if(openedFromArgs!=null) Select(openedFromArgs);
-            else if(initialTransfer==null)Select(tabs[Math.Max(0,Math.Min(tabs.Count-1,prefs.Last))]);
+            else {
+                var visible=tabs.Where(t=>t.SpaceId==prefs.CurrentSpaceId).ToList();
+                if(visible.Count==0) NewTab();
+                else Select(visible[Math.Max(0,Math.Min(visible.Count-1,prefs.Last))]);
+            }
             FitTabs();
 #if QA
             if(OpenWindows.Count==1) BeginInvoke(Tests);
@@ -503,10 +550,19 @@ namespace StenBrowser {
             if(!prefs.Maximized){prefs.Width=ActualWidth;prefs.Height=ActualHeight;}
         }
         bool saveSession=!prefs.ClearOnExit && (prefs.Restore || prefs.StartupMode==1);
-        var list=tabs.Where(t=>!t.Private && !t.IsSettings).Take(60).ToList();
+        var list=tabs.Where(t=>!t.Private && !t.IsSettings).Take(120).ToList();
+        prefs.OrderSession=saveSession?list.Select(t=>new OrderSessionItem{Url=t.Url.Length<=4096?t.Url:"",Title=t.Title??"",Pinned=t.Pinned,SpaceId=t.SpaceId,FolderId=t.FolderId,LastActive=t.LastActive}).ToList():new List<OrderSessionItem>();
         prefs.Session=saveSession?list.Select(t=>t.Url.Length<=4096?t.Url:"").ToList():new List<string>();
+        // Explicit folders and pinned sites survive even when session restore is off.
+        foreach(var folder in prefs.OrderFolders) {
+            var members=FolderMembers(folder).Where(t=>!t.Private && !t.IsSettings).ToList();
+            if(members.Count>0)folder.Urls=members.Where(t=>Addresses.Web(t.Url)!=null).Select(t=>t.Url).ToList();
+        }
+        foreach(var space in prefs.Spaces)
+            space.PinnedSites=tabs.Where(t=>t.SpaceId==space.Id && t.Pinned && !t.Private && !t.Closed && !t.IsSettings && Addresses.Web(t.Url)!=null).Select(t=>t.Url).Distinct().ToList();
+        prefs.OrderRules.RemoveAll(r=>!prefs.OrderFolders.Any(f=>f.Id==r.FolderId));
         prefs.PinnedUrls=saveSession?list.Where(t=>t.Pinned && !string.IsNullOrEmpty(t.Url)).Select(t=>t.Url).Distinct().ToList():new List<string>();
-        prefs.Last=Math.Max(0,list.IndexOf(current));
+        prefs.Last=Math.Max(0,list.Where(t=>t.SpaceId==prefs.CurrentSpaceId).ToList().IndexOf(current));
         try {prefs.Save();}catch(Exception ex){if(!closing)Title="StenBrowser · Настройки не сохранены — "+ex.Message;}
     }
 
@@ -522,8 +578,10 @@ namespace StenBrowser {
         Dirty();
     }
 
-    void RefreshChromeTheme() {
-        if(closing)return;
+    // These controls are created before the constructor loads the user's palette.
+    // Assign their brushes on first launch as well as on every theme change.
+    void ApplyChromePalette() {
+        Icon=UI.AccentIcon();
         FontFamily=UI.Font;
         Background=BarBg;Foreground=Ink;
         sidebar.Background=Paper;sidebar.BorderBrush=Quiet;
@@ -533,6 +591,12 @@ namespace StenBrowser {
         divider.Background=Gold;
         dropMarker.Background=Gold;
         loadingBar.Background=Gold;
+        orderBar.Background=Paper;orderBar.BorderBrush=NavBorder;
+    }
+
+    void RefreshChromeTheme() {
+        if(closing)return;
+        ApplyChromePalette();
         ApplyDwmDarkMode();
         UpdateClockInterval();
 
@@ -556,19 +620,20 @@ namespace StenBrowser {
         }
         top.Visibility=nav.Visibility=fullscreen?Vis.Collapsed:Vis.Visible;
 
-        strip.Children.Clear();
         foreach(var t in tabs) {
             t.Host.Background=PageBg;
             BuildTabHeader(t);
-            strip.Children.Add(t.Header);
             PaintTab(t);
             ApplyWebSettings(t);
             if(t.IsSettings) BuildSettingsPage(t);
         }
+        RebuildStrip();
         BuildBookmarksBar();
         BuildUpdateBar();
+        BuildOrderBar();RefreshOrderBar();
         if(translateBarOpen) BuildTranslateBar();
         UpdateDownloadBadge();
+        torWindow?.BuildChrome();
         RefreshHomes();
         FitTabs();
         FitFrame();
@@ -580,7 +645,7 @@ namespace StenBrowser {
         int barH=prefs.CompactTabs?38:44;
         chrome.CaptionHeight=barH-2;
         var topGrid=Columns(58,0,-1,138);topGrid.Background=BarBg;topGrid.Height=barH;
-        var mark=Row();mark.Children.Add(Brand(prefs.CompactTabs?20:24,false));mark.Children.Add(Ico("down",13,BarInk,2.2));
+        var mark=Row();mark.Children.Add(Brand(prefs.CompactTabs?20:24,true,!IsDark));mark.Children.Add(Ico("down",13,BarInk,2.2));
         var more=Place(topGrid,Btn(mark,Loc.T("tabs_list")+"  ·  Ctrl+Shift+A",()=>PanelFor("tabs"),48,barH-12),0);
         more.Margin=new Thickness(1,3,0,0);WindowChrome.SetIsHitTestVisibleInChrome(more,true);
         scroll.Content=stripHost;scroll.Margin=new Thickness(0,prefs.CompactTabs?4:6,0,0);
@@ -599,6 +664,28 @@ namespace StenBrowser {
         sys.Children.Add(max);
         sys.Children.Add(Btn(Ico("close",19,BarInk,1.55),Loc.T("close_app"),Close,46,barH,0,Clear,ColorOf("#F56F55")));
         return topGrid;
+    }
+
+    void MigrateVestigialSeedSpaces() {
+        if(prefs.Spaces==null || prefs.Spaces.Count==0) return;
+        bool Pristine(SpaceDef sp) {
+            if(sp==null || sp.PinnedSites.Count>0 || prefs.OrderFolders.Any(f=>f.SpaceId==sp.Id) || prefs.OrderSession.Any(t=>t.SpaceId==sp.Id)) return false;
+            if(sp.Id==1 && sp.Name=="Работа" && sp.Emoji=="💼" && sp.Color=="#4A4C46" && sp.AppTheme==2 && sp.AccentIndex==6 && sp.Theme==2 && sp.CustomWallpaper=="" && sp.Engine==0 && !sp.KidsMode) return true;
+            if(sp.Id==2 && sp.Name=="Отдых" && sp.Emoji=="🏖️" && sp.Color=="#FFCF36" && sp.AppTheme==0 && sp.AccentIndex==0 && sp.Theme==0 && sp.CustomWallpaper=="" && sp.Engine==2 && !sp.KidsMode) return true;
+            var kidsSeed=new[]{"youtube.com","youtu.be","youtubekids.com","kids.yandex.ru","uchi.ru","interneturok.ru","khanacademy.org","pbshome.org","nickjr.com"};
+            if(sp.Id==3 && sp.Name=="Дети" && sp.Emoji=="🧸" && sp.Color=="#2EC27E" && sp.AppTheme==0 && sp.AccentIndex==4 && sp.Theme==0 && sp.CustomWallpaper=="" && sp.Engine==0 && sp.KidsMode && sp.AllowedDomains!=null && sp.AllowedDomains.Count==kidsSeed.Length && sp.AllowedDomains.SequenceEqual(kidsSeed,StringComparer.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+        var vestigial=prefs.Spaces.Where(Pristine).ToList();
+        if(vestigial.Count==0) return;
+        bool kept=prefs.Spaces.Any(s=>!Pristine(s));
+        var ids=new HashSet<int>(vestigial.Select(s=>s.Id));
+        foreach(var t in tabs) if(ids.Contains(t.SpaceId)) t.SpaceId=0;
+        foreach(var f in prefs.OrderFolders??new List<FolderDef>()) if(ids.Contains(f.SpaceId)) f.SpaceId=0;
+        if(prefs.OrderSession!=null) foreach(var item in prefs.OrderSession) if(ids.Contains(item.SpaceId)) item.SpaceId=0;
+        prefs.Spaces=prefs.Spaces.Where(s=>!ids.Contains(s.Id)).ToList();
+        if(ids.Contains(prefs.CurrentSpaceId)) prefs.CurrentSpaceId=kept?(prefs.Spaces.Count>0?prefs.Spaces[0].Id:0):0;
+        Dirty();
     }
 
     void OnStripWheel(object s,MouseWheelEventArgs e) {scroll.ScrollToHorizontalOffset(scroll.HorizontalOffset-e.Delta);e.Handled=true;}
@@ -653,6 +740,9 @@ namespace StenBrowser {
         dlDot=new Border{Width=8,Height=8,CornerRadius=new CornerRadius(4),Background=Gold,BorderBrush=Paper,BorderThickness=new Thickness(1.5),HorizontalAlignment=H.Right,VerticalAlignment=V.Top,Margin=new Thickness(0,5,5,0),IsHitTestVisible=false,Visibility=Vis.Collapsed};
         dlGrid.Children.Add(downloads);dlGrid.Children.Add(dlDot);
         after.Children.Add(dlGrid);
+        if(prefs.OrderShowPlanet)
+            after.Children.Add(Tool("planet",Loc.T("order_planet_tip")+"  ·  Ctrl+Space",ToggleOrderSpaces,19));
+        after.Children.Add(Tool("onion",Loc.T("tor_open")+"  ·  Ctrl+Alt+T",OpenTorWindow,19));
         after.Children.Add(new Border{Width=1,Height=23,Margin=new Thickness(8,0,8,0),Background=Quiet});
         var menu=Tool("menu",Loc.T("menu"),null,21);
         menu.Click+=(s,e)=>OpenMenu(menu);after.Children.Add(menu);
@@ -811,6 +901,7 @@ namespace StenBrowser {
         Option(menu,Loc.T("new_tab"),()=>NewTab(),"plus","Ctrl+T");
         Option(menu,Loc.T("new_window"),()=>NewWindow(),"window","Ctrl+N");
         Option(menu,Loc.T("private_tab"),()=>NewTab(null,true),"private","Ctrl+Shift+N");
+        Option(menu,Loc.T("tor_open"),OpenTorWindow,"onion","Ctrl+Alt+T");
         Option(menu,Loc.T("reopen_tab"),UndoClose,"reload","Ctrl+Shift+T",closed.Count>0);
         Option(menu,Loc.T("all_tabs"),()=>PanelFor("tabs"),"tabs","Ctrl+Shift+A");
         menu.Items.Add(new Separator());
@@ -867,9 +958,11 @@ namespace StenBrowser {
     void Shortcut(object sender,KeyEventArgs e) {
         var mod=Keyboard.Modifiers;Key key=e.Key==Key.System?e.SystemKey:e.Key;
         Action a=null;
+        if(mod==ModifierKeys.Control && key==Key.Space) { CycleSpace(1); e.Handled=true; return; }
         if(mod==ModifierKeys.Control) {
             if(key>=Key.D1 && key<=Key.D9) {
-                int index=key==Key.D9?tabs.Count-1:key-Key.D1;if(index<tabs.Count)a=()=>Select(tabs[index]);
+                var visible=tabs.Where(t=>!t.Closed && t.SpaceId==prefs.CurrentSpaceId).ToList();
+                int index=key==Key.D9?visible.Count-1:key-Key.D1;if(index<visible.Count)a=()=>Select(visible[index]);
             }
             else switch(key) {
                 case Key.K:case Key.L:a=AddressFocus;break;
@@ -890,6 +983,7 @@ namespace StenBrowser {
                 case Key.D0:case Key.NumPad0:a=()=>Zoom(0);break;
             }
         }
+        if(mod==(ModifierKeys.Control|ModifierKeys.Alt) && key==Key.T) { OpenTorWindow(); e.Handled=true; return; }
         if(mod==(ModifierKeys.Control|ModifierKeys.Shift))switch(key) {
             case Key.Tab:a=()=>Cycle(-1);break;
             case Key.PageUp:a=()=>MoveTabBy(current,-1);break;
@@ -948,7 +1042,13 @@ namespace StenBrowser {
         double scale=value==0?prefs.DefaultZoom:Math.Min(4,Math.Max(.3,Math.Round(current.Web.ZoomFactor+value*.1,2)));
         current.Web.ZoomFactor=scale;current.Zoom=scale;
     }
-    void Cycle(int move) => Select(tabs[(tabs.IndexOf(current)+move+tabs.Count)%tabs.Count]);
+    void Cycle(int move) {
+        var visible=tabs.Where(t=>!t.Closed && t.SpaceId==prefs.CurrentSpaceId && t.FolderId==0).ToList();
+        if(visible.Count==0) return;
+        int cur=visible.IndexOf(current);
+        if(cur<0) cur=0;
+        Select(visible[(cur+move+visible.Count)%visible.Count]);
+    }
     void UndoClose() {
         if(closed.Count==0)return;
         string url=closed.Pop();
@@ -1003,34 +1103,24 @@ namespace StenBrowser {
         if(insertAt<0) insertAt=InsertionIndexForNewTab(pinned);
         insertAt=Math.Max(0,Math.Min(tabs.Count,insertAt));
         tabs.Insert(insertAt,t);
+        t.SpaceId=prefs.CurrentSpaceId;
         BuildTabHeader(t);
+        if(!t.Pinned && t.FolderId==0 && ExpandedFolderId!=0) expandedFolders.Clear();
         pages.Children.Add(t.Host);
         t.Host.Visibility=Vis.Collapsed;
-        bool animateOpen=prefs.Animations && IsLoaded && tabs.Count>1;
-        if(animateOpen) {
-            t.Animating=true;
+        PaintTab(t);
+        RebuildStrip();
+        if(prefs.Animations && IsLoaded) {
             double targetW=TargetTabWidth(t);
-            t.Header.Width=0;
-            t.Header.Opacity=0;
-            var tt=new TranslateTransform(0,10);
-            t.Header.RenderTransform=tt;
-            strip.Children.Insert(insertAt,t.Header);
+            t.Header.Width=0;t.Header.Opacity=0;
             var ease=new CubicEase{EasingMode=EasingMode.EaseOut};
             var dur=TimeSpan.FromMilliseconds(220);
+            t.Animating=true;
             var wAnim=new DoubleAnimation(0,targetW,dur){EasingFunction=ease};
             wAnim.Completed+=(s,e)=>{t.Animating=false;t.Header.BeginAnimation(WidthProperty,null);if(!t.Closing)FitTabs();};
             t.Header.BeginAnimation(WidthProperty,wAnim);
             t.Header.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(180)){EasingFunction=ease});
-            tt.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(10,0,dur){EasingFunction=ease});
-            foreach(var other in tabs) if(other!=t && !other.Closing && !other.Animating) {
-                double ow=TargetTabWidth(other);
-                other.Header.BeginAnimation(WidthProperty,new DoubleAnimation(other.Header.ActualWidth>0?other.Header.ActualWidth:ow,ow,dur){EasingFunction=ease});
-            }
-        } else {
-            strip.Children.Insert(insertAt,t.Header);
-            if(prefs.Animations && IsLoaded) UI.FadeIn(t.Header,170,6);
         }
-        PaintTab(t);if(!animateOpen) FitTabs();
         bool shouldSwitch=activate && (current==null || prefs.SwitchToNewTab || url==null);
         if(shouldSwitch) Select(t);
         else if(t.Pending!=null && current!=null && !prefs.LazyRestore) LoadPending(t);
@@ -1140,15 +1230,36 @@ namespace StenBrowser {
         }
         m.Items.Add(moveMenu);
 
+        var folderMenu=new MenuItem{Header=Loc.T("order_folders"),Icon=Ico("folder",16,Ink),MinHeight=33,Padding=new Thickness(8,4,10,4),Foreground=Ink};
+        if(t.FolderId!=0) SubOption(folderMenu,Loc.T("order_folder_out"),()=>{ t.FolderId=0; RebuildStrip(); },"folder");
+        if(!t.IsSettings && !t.Private) {
+            var spaceFolders=prefs.OrderFolders.Where(f=>f.SpaceId==prefs.CurrentSpaceId).ToList();
+            foreach(var f in spaceFolders) {
+                var folder=f;
+                SubOption(folderMenu,folder.Name,()=>AssignTabToFolder(t,folder.Id),"folder");
+            }
+            SubOption(folderMenu,Loc.T("order_folder_new"),()=>{
+                var host=HostOf(t.Url);
+                var f=NewFolder(prefs.CurrentSpaceId,host.Length>0?host:Loc.T("order_folder_new"));
+                AssignTabToFolder(t,f.Id);
+            },"plus");
+            var hostName=HostOf(t.Url);
+            int domainCount=hostName.Length>0?tabs.Count(x=>!x.Closed && !x.Private && !x.IsSettings && !x.Pinned && x.FolderId==0 && x.SpaceId==prefs.CurrentSpaceId && HostOf(x.Url)==hostName):0;
+            if(domainCount>=2) {
+                SubOption(folderMenu,string.Format(Loc.T("order_domain_tab"),hostName),()=>GroupDomainIntoFolder(hostName),"zap");
+            }
+        }
+        m.Items.Add(folderMenu);
+
         if(!string.IsNullOrEmpty(t.Url) && !t.IsSettings) Option(m,Loc.T("copy_url"),()=>CopyText(DisplayUrl(t)),"copy");
         m.Items.Add(new Separator());
         Option(m,Loc.T("close_right"),()=>{
             int pos=tabs.IndexOf(t);
-            foreach(var other in tabs.Skip(pos+1).ToArray()) if(!other.Pinned) CloseTab(other);
+            foreach(var other in tabs.Skip(pos+1).ToArray()) if(!other.Pinned && other.SpaceId==prefs.CurrentSpaceId) CloseTab(other);
         },"right",enabled:idx<tabs.Count-1);
         Option(m,Loc.T("close_others"),()=>{
             Select(t);
-            foreach(var other in tabs.ToArray()) if(other!=t && !other.Pinned) CloseTab(other);
+            foreach(var other in tabs.ToArray()) if(other!=t && !other.Pinned && other.SpaceId==prefs.CurrentSpaceId) CloseTab(other);
         },"tabs",enabled:tabs.Count(x=>x!=t && !x.Pinned)>0);
         Option(m,Loc.T("close_tab"),()=>CloseTab(t),"close","Ctrl+W");
     }
@@ -1267,8 +1378,7 @@ namespace StenBrowser {
         if(targetIndex==oldIndex)return;
         tabs.RemoveAt(oldIndex);
         tabs.Insert(targetIndex,source);
-        strip.Children.Remove(source.Header);
-        strip.Children.Insert(targetIndex,source.Header);
+        RebuildStrip();
         if(screen=="tabs")RefreshList();
         Dirty();
     }
@@ -1288,10 +1398,9 @@ namespace StenBrowser {
         int targetIx=t.Pinned?tabs.Count(x=>x.Pinned && x!=t):tabs.Count(x=>x.Pinned);
         tabs.RemoveAt(oldIx);
         tabs.Insert(targetIx,t);
-        strip.Children.Remove(t.Header);
         BuildTabHeader(t);
-        strip.Children.Insert(targetIx,t.Header);
-        PaintTab(t);FitTabs();
+        RebuildStrip();
+        PaintTab(t);
         if(screen=="tabs")RefreshList();
         Dirty();
     }
@@ -1352,23 +1461,59 @@ namespace StenBrowser {
     double TargetTabWidth(Tab t) {
         if(t.Pinned) return 42;
         double space=Math.Max(120,ActualWidth-315);
-        int pinnedCount=tabs.Count(x=>x.Pinned);
-        int normalCount=Math.Max(1,tabs.Count-pinnedCount);
+        var visible=tabs.Where(x=>x.SpaceId==prefs.CurrentSpaceId).ToList();
+        int pinnedCount=visible.Count(x=>x.Pinned);
+        int normalCount=Math.Max(1,visible.Count(x=>!x.Pinned && x.FolderId==0));
         double remaining=Math.Max(60,space-pinnedCount*42);
         double maxW=prefs.TabWidthMode==1?280:prefs.TabWidthMode==2?172:236;
         double minW=prefs.TabWidthMode==1?115:84;
         return Math.Max(minW,Math.Min(maxW,Math.Floor(remaining/normalCount)));
     }
+    int ExpandedFolderId => expandedFolders.Count>0?expandedFolders.First():0;
+
+    void RebuildStrip() {
+        strip.Children.Clear();
+        var seen=new HashSet<int>();
+        int expandId=ExpandedFolderId;
+        if(expandId!=0) {
+            var eid=prefs.OrderFolders.FirstOrDefault(x=>x.Id==expandId);
+            if(eid==null || FolderMembers(eid).Count==0) { expandedFolders.Clear(); expandId=0; }
+        }
+        foreach(var t in tabs) {
+            if(t.SpaceId!=prefs.CurrentSpaceId) continue;
+            if(t.Header==null && t.FolderId==0) continue;
+            if(t.FolderId!=0) {
+                var f=prefs.OrderFolders.FirstOrDefault(x=>x.Id==t.FolderId);
+                if(f!=null) {
+                    if(expandId!=0) {
+                        if(f.Id!=expandId) continue;   // только раскрытая папка + остальные закреплённые
+                        if(seen.Add(f.Id)) strip.Children.Add(BuildFolderChip(f));
+                        if(t.Header!=null && !t.Closing && !t.Animating && !strip.Children.Contains(t.Header)) strip.Children.Add(t.Header);
+                        continue;
+                    }
+                    if(seen.Add(t.FolderId)) strip.Children.Add(BuildFolderChip(f));
+                    continue;
+                }
+                t.FolderId=0;
+            }
+            if(expandId!=0 && !t.Pinned) continue;     // фильтр: сфокусированная папка прячет остальное
+            if(t.Header!=null) strip.Children.Add(t.Header);
+        }
+        FitTabs();
+    }
+
     void FitTabs() {
         double space=Math.Max(120,ActualWidth-315);
         scroll.MaxWidth=space;
-        int pinnedCount=tabs.Count(x=>x.Pinned);
-        int normalCount=Math.Max(1,tabs.Count-pinnedCount);
+        int expandId=ExpandedFolderId;
+        var visible=tabs.Where(t=>t.SpaceId==prefs.CurrentSpaceId && (t.Pinned || (expandId==0 ? t.FolderId==0 : t.FolderId==expandId))).ToList();
+        int pinnedCount=visible.Count(x=>x.Pinned);
+        int normalCount=Math.Max(1,visible.Count(x=>!x.Pinned));
         double remaining=Math.Max(60,space-pinnedCount*42);
         double maxW=prefs.TabWidthMode==1?280:prefs.TabWidthMode==2?172:236;
         double minW=prefs.TabWidthMode==1?115:84;
         double width=Math.Max(minW,Math.Min(maxW,Math.Floor(remaining/normalCount)));
-        foreach(var t in tabs) {
+        foreach(var t in visible) {
             if(t.Closing || t.Animating) continue;
             t.Header.BeginAnimation(WidthProperty,null);
             if(t.Pinned) {
@@ -1382,6 +1527,7 @@ namespace StenBrowser {
                 t.Close.Visibility=(prefs.AlwaysShowClose || width>=114 || current==t)?Vis.Visible:Vis.Collapsed;
             }
         }
+        RefreshOrderBar();
     }
     void PaintTab(Tab t) {
         if(t.Header==null)return;
@@ -1407,7 +1553,9 @@ namespace StenBrowser {
 
     void CloseTab(Tab t,bool recordClosed=true) {
         if(t==null || t.Closed || t.Closing)return;
-        if(tabs.Count==1){Close();return;}
+        int closingFolderId=t.FolderId;
+        string closingUrl=t.Url;
+        if(tabs.Count==1){PersistFolderMembership(t,closingFolderId,closingUrl);Close();return;}
         int i=tabs.IndexOf(t);
         if(recordClosed && !t.Private && !t.IsSettings && t.Url.Length>0) {
             closed.Push(t.Url);
@@ -1430,10 +1578,9 @@ namespace StenBrowser {
             var dur=TimeSpan.FromMilliseconds(180);
             var wAnim=new DoubleAnimation(startW,0,dur){EasingFunction=ease};
             wAnim.Completed+=(s,e)=>{
-                strip.Children.Remove(t.Header);
+                RebuildStrip();
                 try { t.Web?.Dispose(); } catch {}
                 t.Web=null;
-                FitTabs();
             };
             t.Header.BeginAnimation(WidthProperty,wAnim);
             t.Header.BeginAnimation(OpacityProperty,new DoubleAnimation(t.Header.Opacity,0,TimeSpan.FromMilliseconds(135)){EasingFunction=ease});
@@ -1444,17 +1591,690 @@ namespace StenBrowser {
                 other.Header.BeginAnimation(WidthProperty,new DoubleAnimation(other.Header.ActualWidth>0?other.Header.ActualWidth:ow,ow,TimeSpan.FromMilliseconds(210)){EasingFunction=outEase});
             }
         } else {
-            strip.Children.Remove(t.Header);
             try { t.Web?.Dispose(); } catch {}
             t.Web=null;
         }
-        if(t==current)Select(next??tabs[Math.Min(i,tabs.Count-1)]);else ShowPages();
-        if(!animateClose) FitTabs();
+        if(t==current){
+            Tab sel=next;
+            if(sel==null) {
+                var vis=tabs.Where(x=>!x.Closed && x.SpaceId==prefs.CurrentSpaceId).ToList();
+                sel=vis.Count>0?vis[Math.Min(i,vis.Count-1)]:NewTab(null,false,true);
+            }
+            Select(sel);
+        }else ShowPages();
+        RebuildStrip();
+        PersistFolderMembership(t,closingFolderId,closingUrl);
         Dirty();if(screen=="tabs")PanelFor("tabs",true);
     }
+    void PersistFolderMembership(Tab closingTab,int closingFolderId,string closingUrl) {
+        if(closingFolderId==0 || closingTab.Private || closingTab.IsSettings) return;
+        var folder=prefs.OrderFolders.FirstOrDefault(x=>x.Id==closingFolderId);
+        if(folder==null) return;
+        if(tabs.Any(x=>!x.Closed && x!=closingTab && x.FolderId==closingFolderId)) return;
+        if(Addresses.Web(closingUrl)==null) return;
+        if(folder.Urls==null) folder.Urls=new List<string>();
+        if(!folder.Urls.Contains(closingUrl)) folder.Urls.Add(closingUrl);
+    }
+    // ================= «Порядок» =================
+
+    static Color HexColor(string hex) {
+        try { return (Color)ColorConverter.ConvertFromString(hex); }
+        catch { return Colors.SlateGray; }
+    }
+    static string HostOf(string url) {        try {
+            if(string.IsNullOrEmpty(url) || !Uri.TryCreate(url,UriKind.Absolute,out var u)) return "";
+            string h=(u.Host??"").ToLowerInvariant();
+            if(h.StartsWith("www.")) h=h.Substring(4);
+            return h;
+        } catch { return ""; }
+    }
+
+    static string NormalizeUrlKey(string url) {
+        try {
+            var u=new Uri(url);
+            string s=u.Host.ToLowerInvariant();
+            if(s.StartsWith("www.")) s=s.Substring(4);
+            s+=u.AbsolutePath.TrimEnd('/');
+            if(!string.IsNullOrEmpty(u.Query)) s+=u.Query;
+            return s;
+        } catch { return url??""; }
+    }
+
+    static readonly string[] FolderColors={"#8E6CEF","#3B8FF5","#2EC27E","#FF9F2E","#F25B7E","#20201D"};
+    static readonly string[] SpaceEmojis={"✨","💼","🏖️","🧸","📚","🎧","🎮","🌱","🏃","🍳","🎸","🌙"};
+    static readonly string[] SpaceColors={"#3B8FF5","#8E6CEF","#2EC27E","#F25B7E","#FF9F2E","#FFCF36","#4A4C46"};
+    string NextFolderColor() => FolderColors[prefs.OrderFolders.Count%FolderColors.Length];
+
+    FolderDef NewFolder(int spaceId,string name) {
+        int id=1;
+        foreach(var f in prefs.OrderFolders) id=Math.Max(id,f.Id+1);
+        var folder=new FolderDef{Id=id,SpaceId=spaceId,Name=string.IsNullOrWhiteSpace(name)?Loc.T("order_folder_new"):name,Color=NextFolderColor()};
+        prefs.OrderFolders.Add(folder);
+        return folder;
+    }
+
+    List<Tab> FolderMembers(FolderDef f) {
+        if(f==null) return new List<Tab>();
+        return tabs.Where(t=>!t.Closed && t.FolderId==f.Id).ToList();
+    }
+
+    void AssignTabToFolder(Tab t,int folderId) {
+        if(t==null || t.Closed) return;
+        t.FolderId=folderId;
+        if(folderId!=0 && !t.Private) {
+            var host=HostOf(t.Url);
+            if(host.Length>0) {
+                prefs.OrderRules.RemoveAll(r=>r.Domain==host && prefs.OrderFolders.Any(f=>f.Id==r.FolderId && f.SpaceId==prefs.CurrentSpaceId));
+                prefs.OrderRules.Add(new OrderRule{Domain=host,FolderId=folderId});
+            }
+        }
+        RebuildStrip();
+        PaintTab(t);
+        Dirty();
+    }
+
+    void MaybeApplyRule(Tab t,string url) {
+        if(t==null || t.Private || t.FolderId!=0 || t==current) return;
+        var host=HostOf(url);
+        if(host.Length==0) return;
+        var rule=prefs.OrderRules.FirstOrDefault(r=>r.Domain==host && prefs.OrderFolders.Any(f=>f.Id==r.FolderId && f.SpaceId==t.SpaceId));
+        if(rule==null) return;
+        if(!prefs.OrderFolders.Any(f=>f.Id==rule.FolderId)) return;
+        t.FolderId=rule.FolderId;
+        RebuildStrip();
+    }
+
+    (string host,int count) DomainGroupSuggestion() {
+        if(!prefs.AutoFolders) return (null,0);
+        var g=tabs.Where(t=>!t.Private && !t.IsSettings && !t.Pinned && t.FolderId==0 && t.SpaceId==prefs.CurrentSpaceId && t.Url.Length>0)
+            .Select(t=>new {t,host=HostOf(t.Url)})
+            .Where(x=>x.host.Length>0)
+            .GroupBy(x=>x.host)
+            .Where(x=>x.Count()>=2)
+            .OrderByDescending(x=>x.Count())
+            .FirstOrDefault();
+        return g==null?(null,0):(g.Key,g.Count());
+    }
+
+    void GroupDomainIntoFolder(string host) {
+        if(string.IsNullOrEmpty(host)) return;
+        var folder=NewFolder(prefs.CurrentSpaceId,host);
+        foreach(var t in tabs.Where(t=>!t.Private && !t.IsSettings && !t.Pinned && t.FolderId==0 && t.SpaceId==prefs.CurrentSpaceId && HostOf(t.Url)==host).ToList())
+            t.FolderId=folder.Id;
+        prefs.OrderRules.RemoveAll(r=>r.Domain==host && prefs.OrderFolders.Any(f=>f.Id==r.FolderId && f.SpaceId==prefs.CurrentSpaceId));
+        prefs.OrderRules.Add(new OrderRule{Domain=host,FolderId=folder.Id});
+        RebuildStrip();
+        Dirty();
+    }
+
+    (List<Tab> doomed,int dupes,int sleeping,int notToday,long mb) SmartCleanupPlan() {
+        var now=DateTime.Now;
+        var seen=new Dictionary<string,Tab>(StringComparer.OrdinalIgnoreCase);
+        var doomedSet=new HashSet<Tab>();
+        int dupes=0;
+        foreach(var t in tabs.Where(t=>!t.Private && !t.IsSettings && !t.Pinned && t!=current && t.SpaceId==prefs.CurrentSpaceId && !string.IsNullOrEmpty(t.Url))) {
+            var key=NormalizeUrlKey(t.Url);
+            if(seen.TryGetValue(key,out var keep)) {
+                if(t.LastActive>keep.LastActive) { seen[key]=t; if(doomedSet.Add(keep))dupes++; }
+                else if(doomedSet.Add(t))dupes++;
+            } else seen[key]=t;
+        }
+        int sleeping=0,notToday=0;
+        foreach(var t in tabs.Where(t=>!t.Private && !t.IsSettings && !t.Pinned && t!=current && t.SpaceId==prefs.CurrentSpaceId)) {
+            if(doomedSet.Contains(t)) continue;
+            if(t.Sleeping) { if(doomedSet.Add(t)) sleeping++; continue; }
+            if(t.LastActive>0) {
+                var last=new DateTime(t.LastActive,DateTimeKind.Utc).ToLocalTime();
+                if(last.Date<now.Date) { if(doomedSet.Add(t)) notToday++; }
+            }
+        }
+        long mb=dupes*45L+sleeping*60L+notToday*35L;
+        return (doomedSet.ToList(),dupes,sleeping,notToday,mb);
+    }
+
+    void SmartCleanup() {
+        var plan=SmartCleanupPlan();
+        foreach(var t in plan.doomed.ToList()) CloseTab(t);
+        orderBar.Visibility=Vis.Collapsed;
+        orderDismissedFor=-1;
+        RebuildStrip();
+        Dirty();
+    }
+
+    void BuildOrderBar() {
+        var grid=Columns(34,-1,0,0);grid.Margin=new Thickness(12,6,12,6);
+        orderBar.Child=grid;
+        var icon=new Border{Width=30,Height=30,CornerRadius=new CornerRadius(15),Background=Gold,VerticalAlignment=V.Center};
+        icon.Child=Ico("zap",16,AccentInk,1.8);
+        Place(grid,icon,0);
+        var textHost=new StackPanel{VerticalAlignment=V.Center,Margin=new Thickness(10,0,10,0)};
+        var title=Txt(Loc.T("order_clean_banner"),13,Ink,700);
+        orderText=Txt("",12,Ink,500);orderText.Margin=new Thickness(0,1,0,0);orderText.Opacity=0.75;
+        textHost.Children.Add(title);textHost.Children.Add(orderText);
+        Place(grid,textHost,1);
+        var actions=Row();actions.VerticalAlignment=V.Center;
+        orderDomainBtn=Btn(Txt("",12,Ink,600),"",null,double.NaN,32,16,Clear,ColorOf("#33FFFFFF"));
+        orderDomainBtn.Padding=new Thickness(12,0,12,0);orderDomainBtn.Margin=new Thickness(0,0,8,0);
+        orderDomainBtn.Visibility=Vis.Collapsed;
+        actions.Children.Add(orderDomainBtn);
+        orderCleanBtn=Btn(Txt(Loc.T("order_clean_action"),12.5,AccentInk,700),Loc.T("order_clean_action"),SmartCleanup,double.NaN,34,17,Gold,GoldHot);
+        orderCleanBtn.Padding=new Thickness(16,0,16,0);orderCleanBtn.Margin=new Thickness(0,0,8,0);
+        actions.Children.Add(orderCleanBtn);
+        var keep=Btn(Txt(Loc.T("order_clean_left"),12.5,Ink,600),Loc.T("order_clean_left"),()=>{ orderDismissedFor=tabs.Count(t=>!t.Private && !t.IsSettings && t.SpaceId==prefs.CurrentSpaceId); orderBar.Visibility=Vis.Collapsed; },double.NaN,34,17,Clear,Clear);
+        keep.Padding=new Thickness(12,0,4,0);
+        actions.Children.Add(keep);
+        Place(grid,actions,2);
+    }
+
+    void RefreshOrderBar() {
+        if(closing || orderBar==null || orderText==null) return;
+        int threshold=prefs.OrderCleanupThreshold;
+        if(threshold<=0 || !prefs.OrderSuggestions) { orderBar.Visibility=Vis.Collapsed; orderDismissedFor=-1; return; }
+        int open=tabs.Count(t=>!t.Private && !t.IsSettings && t.SpaceId==prefs.CurrentSpaceId);
+        if(open<threshold) { orderBar.Visibility=Vis.Collapsed; orderDismissedFor=-1; return; }
+        if(orderDismissedFor==open) { orderBar.Visibility=Vis.Collapsed; return; }
+        var plan=SmartCleanupPlan();
+        var (dom,domCount)=DomainGroupSuggestion();
+        bool showClean=plan.doomed.Count>0;
+        bool showDomain=prefs.AutoFolders && dom!=null && domCount>=2;
+        if(!showClean && !showDomain) { orderBar.Visibility=Vis.Collapsed; return; }
+        if(orderCleanBtn!=null) orderCleanBtn.Visibility=showClean?Vis.Visible:Vis.Collapsed;
+        if(showClean) {
+            var parts=new List<string>();
+            if(plan.dupes>0) parts.Add(plan.dupes+" "+Loc.T("order_dupes"));
+            if(plan.sleeping>0) parts.Add(plan.sleeping+" "+Loc.T("order_sleep"));
+            if(plan.notToday>0) parts.Add(plan.notToday+" "+Loc.T("order_nottoday"));
+            string detail=string.Join(" · ",parts);
+            if(prefs.OrderShowFreedMb && plan.mb>0) detail+=" · "+string.Format(Loc.T("order_freed"),plan.mb);
+            orderText.Text=detail;
+            orderText.Visibility=Vis.Visible;
+        } else {
+            orderText.Text="";
+            orderText.Visibility=Vis.Collapsed;
+        }
+        if(showDomain) {
+            orderDomainBtn.Content=Txt(string.Format(Loc.T("order_domain_group"),dom,domCount),12,Ink,600);
+            orderDomainBtn.ToolTip=string.Format(Loc.T("order_domain_group"),dom,domCount);
+            orderDomainBtn.Click-=OrderDomainClick;orderDomainBtn.Click+=OrderDomainClick;
+            orderDomainBtn.Tag=dom;
+            orderDomainBtn.Visibility=Vis.Visible;
+        } else orderDomainBtn.Visibility=Vis.Collapsed;
+        orderBar.Visibility=Vis.Visible;
+    }
+
+    void OrderDomainClick(object s,RoutedEventArgs e) {
+        var dom=(s as Button)?.Tag as string;
+        if(!string.IsNullOrEmpty(dom)) GroupDomainIntoFolder(dom);
+    }
+
+    string LetterFor(Tab t) {
+        if(t.IsHome) return "S";
+        if(t.IsSettings) return "S";
+        var s=(t.Title??"").Trim();
+        if(s.Length==0) s=HostOf(t.Url);
+        return s.Length>0?s.Substring(0,1).ToUpperInvariant():"?";
+    }
+
+    FrameworkElement BuildFolderChip(FolderDef f) {
+        var members=FolderMembers(f);
+        bool open=expandedFolders.Contains(f.Id);
+        var grid=Columns(36,-1,26);
+        var stack=new Grid{Width=33,Height=20,VerticalAlignment=V.Center,HorizontalAlignment=H.Left,Margin=new Thickness(2,0,0,0)};
+        int i=0;
+        foreach(var m in members.Take(2)) {
+            var dot=new Border{Width=17,Height=17,CornerRadius=new CornerRadius(9),Background=ColorOf(i==0?f.Color:"#20201D"),
+                Margin=new Thickness(i*11,0,0,0),VerticalAlignment=V.Center,HorizontalAlignment=H.Left,BorderBrush=BarBg,BorderThickness=new Thickness(1.6)};
+            var lt=Txt(LetterFor(m),9,ColorOf("#FFFFFF"),700);lt.HorizontalAlignment=H.Center;lt.VerticalAlignment=V.Center;dot.Child=lt;
+            stack.Children.Add(dot);i++;
+        }
+        Place(grid,stack,0);
+        var row=Row();row.VerticalAlignment=V.Center;
+        var nm=Txt(f.Name,12.5,BarInk,600);nm.MaxWidth=110;nm.TextTrimming=TextTrimming.CharacterEllipsis;nm.Margin=new Thickness(2,0,6,0);
+        row.Children.Add(nm);
+        var cnt=new Border{Background=Gold,CornerRadius=new CornerRadius(9),MinWidth=20,Height=17,VerticalAlignment=V.Center};
+        var ct=Txt(members.Count.ToString(),10.5,AccentInk,700);ct.HorizontalAlignment=H.Center;ct.VerticalAlignment=V.Center;cnt.Child=ct;
+        row.Children.Add(cnt);
+        var arrow=Ico(open?"chevron_up":"chevron_down",12,BarInk,2.2);arrow.Margin=new Thickness(1,0,2,0);row.Children.Add(arrow);
+        Place(grid,row,1);
+        var close=Btn(Ico("close",12,BarInk,2),Loc.T("order_folder_close"),()=>SaveFolderAndClose(f),23,23,8,Clear,Clear);
+        Place(grid,close,2);
+        var chip=Box(grid,open?Light:Clear);
+        chip.Tag="folder:"+f.Id;
+        chip.CornerRadius=new CornerRadius(R(11),R(11),0,0);
+        chip.Height=prefs.CompactTabs?33:38;
+        chip.Cursor=Cursors.Hand;chip.Padding=new Thickness(6,0,2,0);
+        chip.MouseEnter+=(s,e)=>chip.Background=TabHover;
+        chip.MouseLeave+=(s,e)=>chip.Background=expandedFolders.Contains(f.Id)?Light:Clear;
+        chip.MouseLeftButtonUp+=(s,e)=>{ if(!IsInsideButton(e.OriginalSource as DependencyObject)) ToggleFolderExpand(f); };
+        chip.ContextMenu=Menu();
+        chip.ContextMenuOpening+=(s,e)=>PopulateFolderMenu(f,chip.ContextMenu);
+        chip.AllowDrop=true;
+        chip.DragOver+=(s,e)=>{ if(e.Data.GetDataPresent("StenBrowser.Tab") || activeDrag!=null) { e.Effects=DragDropEffects.Move; e.Handled=true; } };
+        chip.Drop+=(s,e)=>{
+            var payload=(e.Data.GetData("StenBrowser.Tab") as TabDragPayload)??activeDrag;
+            if(payload==null) return;
+            e.Handled=true;
+            if(payload.Source==this) { AssignTabToFolder(payload.Tab,f.Id); payload.Dropped=true; return; }
+            if(payload.Source!=null && !payload.Source.closing) {
+                payload.Source.SendTabToWindow(payload.Tab,this,tabs.Count);
+                var added=tabs[tabs.Count-1];
+                AssignTabToFolder(added,f.Id);
+                payload.Dropped=true;
+            }
+        };
+        return chip;
+    }
+
+    void ToggleFolderExpand(FolderDef f) {
+        if(f==null) return;
+        PulseFolderChip(f);
+        if(expandedFolders.Contains(f.Id)) { CollapseFolderAnimated(f); return; }
+        expandedFolders.Clear();
+        expandedFolders.Add(f.Id);
+        RebuildStrip();
+        FadeInFolderMembers(f);
+        var members=FolderMembers(f);
+        if(members.Count>0 && (current==null || current.FolderId!=f.Id)) Select(members[0]);
+    }
+
+    FrameworkElement FindFolderChip(FolderDef f) {
+        foreach(var child in strip.Children) if(child is FrameworkElement fe && Equals(fe.Tag,"folder:"+f.Id)) return fe;
+        return null;
+    }
+
+    void PulseFolderChip(FolderDef f) {
+        var chip=FindFolderChip(f); if(chip==null) return;
+        var st=chip.RenderTransform as ScaleTransform ?? new ScaleTransform(1,1); chip.RenderTransform=st;
+        chip.RenderTransformOrigin=new Point(.5,.5);
+        st.BeginAnimation(ScaleTransform.ScaleXProperty,new DoubleAnimation(1,1.13,TimeSpan.FromMilliseconds(110)){AutoReverse=true,EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}});
+        st.BeginAnimation(ScaleTransform.ScaleYProperty,new DoubleAnimation(1,1.13,TimeSpan.FromMilliseconds(110)){AutoReverse=true,EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}});
+    }
+
+    static TranslateTransform EnsureTranslate(FrameworkElement fe) {
+        var tt=fe.RenderTransform as TranslateTransform; if(tt!=null) return tt;
+        tt=new TranslateTransform(); fe.RenderTransform=tt; return tt;
+    }
+
+    void FadeInFolderMembers(FolderDef f) {
+        int i=0;
+        foreach(var m in FolderMembers(f)) {
+            var chip=m.Header; if(chip==null) { i++; continue; }
+            double target=chip.Width>0?chip.Width:TargetTabWidth(m);
+            m.Animating=true;
+            var tt=EnsureTranslate(chip); tt.Y=10;
+            chip.Width=0; chip.Opacity=0;
+            var ease=new CubicEase{EasingMode=EasingMode.EaseOut};
+            var delay=TimeSpan.FromMilliseconds(i*55);
+            var w=new DoubleAnimation(0,target,TimeSpan.FromMilliseconds(250)){EasingFunction=ease,BeginTime=delay};
+            w.Completed+=(s2,e2)=>{ chip.BeginAnimation(WidthProperty,null); chip.Width=target; m.Animating=false; };
+            chip.BeginAnimation(WidthProperty,w);
+            chip.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(180)){BeginTime=delay});
+            tt.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(10,0,TimeSpan.FromMilliseconds(250)){EasingFunction=ease,BeginTime=delay});
+            i++;
+        }
+    }
+
+    void FadeInTripTabs() {
+        int i=0;
+        foreach(var child in strip.Children) {
+            var fe=child as FrameworkElement; if(fe==null) continue;
+            if((fe.Tag as string)?.StartsWith("folder:")==true) continue;
+            var tt=EnsureTranslate(fe); tt.Y=8; fe.Opacity=0;
+            var delay=TimeSpan.FromMilliseconds(i*40);
+            fe.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(190)){BeginTime=delay,EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}});
+            tt.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(8,0,TimeSpan.FromMilliseconds(220)){BeginTime=delay,EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}});
+            i++;
+        }
+    }
+
+    void CollapseFolderAnimated(FolderDef f) {
+        var members=FolderMembers(f).Where(m=>m.Header!=null).ToList();
+        if(members.Count==0){expandedFolders.Remove(f.Id);RebuildStrip();return;}
+        int remaining=members.Count;
+        foreach(var m in members){
+            var chip=m.Header; if(chip==null){remaining--;continue;}
+            m.Animating=true;
+            chip.IsHitTestVisible=false;
+            var tt=EnsureTranslate(chip);
+            double startW=chip.ActualWidth>0?chip.ActualWidth:(chip.Width>0?chip.Width:TargetTabWidth(m));
+            var ease=new CubicEase{EasingMode=EasingMode.EaseIn};
+            var w=new DoubleAnimation(startW,0,TimeSpan.FromMilliseconds(190)){EasingFunction=ease};
+            var o=new DoubleAnimation(chip.Opacity,0,TimeSpan.FromMilliseconds(150)){EasingFunction=ease};
+            var y=new DoubleAnimation(0,8,TimeSpan.FromMilliseconds(190)){EasingFunction=ease};
+            w.Completed+=(s2,e2)=>{
+                if(--remaining==0){
+                    expandedFolders.Clear();
+                    foreach(var m2 in members) if(m2.Header!=null){ m2.Header.IsHitTestVisible=true; m2.Header.RenderTransform=null; }
+                    foreach(var m2 in members) m2.Animating=false;
+                    RebuildStrip();
+                    FadeInTripTabs();
+                }
+            };
+            chip.BeginAnimation(WidthProperty,w); chip.BeginAnimation(OpacityProperty,o); tt.BeginAnimation(TranslateTransform.YProperty,y);
+        }
+    }
+
+    void SaveFolderAndClose(FolderDef f) {
+        expandedFolders.Clear();
+        var members=FolderMembers(f);
+        var urls=members.Where(t=>!t.Private && !t.IsSettings && !string.IsNullOrEmpty(t.Url) && Addresses.Web(t.Url)!=null).Select(t=>t.Url).ToList();
+        if(urls.Count>0) f.Urls=urls;
+        foreach(var t in members.ToList()) CloseTab(t,false);
+        RebuildStrip();
+        Dirty();
+    }
+
+    void OpenSavedFolder(FolderDef f) {
+        var urls=(f.Urls??new List<string>()).ToArray();
+        int targetSpace=(f.SpaceId>0 && prefs.Spaces.Any(s=>s.Id==f.SpaceId))?f.SpaceId:prefs.CurrentSpaceId;
+        if(targetSpace!=prefs.CurrentSpaceId) SwitchSpace(targetSpace);
+        Tab first=null;
+        foreach(var url in urls) {
+            var target=Addresses.Web(url);
+            if(target==null) continue;
+            var nt=NewTab(target,false,false,false);
+            nt.SpaceId=targetSpace;
+            nt.FolderId=f.Id;
+            if(first==null)first=nt;
+            if(!prefs.LazyRestore) LoadPending(nt);
+        }
+        if(first!=null)Select(first);
+        RebuildStrip();
+        Dirty();
+    }
+
+    void DissolveFolder(FolderDef f) {
+        expandedFolders.Clear();
+        foreach(var t in FolderMembers(f)) t.FolderId=0;
+        prefs.OrderFolders.Remove(f);
+        prefs.OrderRules.RemoveAll(r=>r.FolderId==f.Id);
+        RebuildStrip();
+        Dirty();
+    }
+
+    void PopulateFolderMenu(FolderDef f,ContextMenu m) {
+        m.Items.Clear();
+        int n=FolderMembers(f).Count;
+        bool open=expandedFolders.Contains(f.Id);
+        Option(m,Loc.T(open?"order_folder_collapse":"order_folder_all")+" ("+n+")",()=>ToggleFolderExpand(f),"tabs");
+        Option(m,Loc.T("order_folder_close"),()=>SaveFolderAndClose(f),"folder");
+        Option(m,Loc.T("order_folder_del"),()=>DissolveFolder(f),"trash");
+    }
+
+    bool KidsAllows(string url) {
+        var sp=prefs.Spaces.FirstOrDefault(s=>s.Id==prefs.CurrentSpaceId);
+        if(sp==null || !sp.KidsMode) return true;
+        var host=HostOf(url);
+        if(host.Length==0) return false;
+        foreach(var raw in sp.AllowedDomains) {
+            var d=(raw??"").Trim().ToLowerInvariant();
+            if(d.StartsWith("*.")) d=d.Substring(2);
+            if(d.Length==0) continue;
+            if(host==d || host.EndsWith("."+d,StringComparison.Ordinal)) return true;
+        }
+        return false;
+    }
+
+    void ShowKidsBlocked(Tab t,string url) {
+        t.IsHome=false;t.IsSettings=false;t.Pending=null;t.Busy=false;
+        t.Url=url;t.Title=Loc.T("order_kids_title");
+        ResetWeb(t);
+        t.Host.Background=Paper;
+        var panel=new StackPanel{HorizontalAlignment=H.Center,VerticalAlignment=V.Center,MaxWidth=460};
+        var icon=new Border{Width=72,Height=72,CornerRadius=new CornerRadius(36),Background=Gold,HorizontalAlignment=H.Center};
+        icon.Child=Ico("shield",34,AccentInk,1.7);
+        panel.Children.Add(icon);
+        var h=Txt(Loc.T("order_kids_title"),24,Ink,700);h.Margin=new Thickness(0,16,0,6);h.HorizontalAlignment=H.Center;panel.Children.Add(h);
+        var p=Txt(Loc.T("order_kids_text"),14,Gray,400);p.TextWrapping=TextWrapping.Wrap;p.TextAlignment=TextAlignment.Center;panel.Children.Add(p);
+        var back=Pill(Loc.T("order_kids_back"),Back);back.Margin=new Thickness(0,18,0,0);back.HorizontalAlignment=H.Center;panel.Children.Add(back);
+        t.Host.Children.Add(panel);
+        t.Host.Visibility=Vis.Visible;
+        Update(t);
+    }
+
+    internal void CycleSpace(int dir) {
+        var list=prefs.Spaces;
+        if(list.Count<=1) return;
+        int i=list.FindIndex(s=>s.Id==prefs.CurrentSpaceId);
+        if(i<0) i=0;
+        i=(i+dir+list.Count)%list.Count;
+        SwitchSpace(list[i].Id);
+    }
+
+    void CreateSpace() {
+        int id=prefs.Spaces.Count==0?1:prefs.Spaces.Max(s=>s.Id)+1;
+        string custom=(orderModalSpaceName??"").Trim();
+        var sp=new SpaceDef{Id=id,Name=custom.Length>0?custom:Loc.T("order_space_new")+" "+(prefs.Spaces.Count+1),
+            Emoji=string.IsNullOrEmpty(orderModalEmoji)?"✨":orderModalEmoji,Color=string.IsNullOrEmpty(orderModalColor)?"#3B8FF5":orderModalColor,
+            AppTheme=prefs.AppTheme,AccentIndex=prefs.AccentIndex,Theme=prefs.Theme,CustomWallpaper=prefs.CustomWallpaper??"",Engine=prefs.Engine};
+        sp.Pins=prefs.Spaces.Count==0?prefs.Pins:prefs.Pins.Select(p=>new Link(p.Name,p.Url,p.Kind)).ToList();
+        prefs.Spaces.Add(sp);
+        if(prefs.Spaces.Count==1) {
+            foreach(var t in tabs) if(t.SpaceId==0) t.SpaceId=sp.Id;
+            foreach(var f in prefs.OrderFolders) if(f.SpaceId==0) f.SpaceId=sp.Id;
+        }
+        Dirty();
+        SwitchSpace(sp.Id);
+    }
+
+    internal void SwitchSpace(int id) {
+        if(id==prefs.CurrentSpaceId) { CloseOrderSpaces(); return; }
+        var old=prefs.Spaces.FirstOrDefault(s=>s.Id==prefs.CurrentSpaceId);
+        if(old!=null) { old.Pins=prefs.Pins;old.AppTheme=prefs.AppTheme;old.AccentIndex=prefs.AccentIndex;old.Theme=prefs.Theme;old.CustomWallpaper=prefs.CustomWallpaper;old.Engine=prefs.Engine; }
+        var sp=prefs.Spaces.FirstOrDefault(s=>s.Id==id);
+        if(sp==null) return;
+        expandedFolders.Clear();
+        prefs.CurrentSpaceId=sp.Id;
+        prefs.Pins=sp.Pins;
+        prefs.AppTheme=sp.AppTheme;prefs.AccentIndex=sp.AccentIndex;
+        prefs.Theme=sp.Theme;prefs.CustomWallpaper=sp.CustomWallpaper??"";prefs.Engine=sp.Engine;
+        ApplyTheme(true);
+        RefreshHomes();
+        RebuildStrip();
+        var visible=tabs.Where(t=>!t.Closed && t.SpaceId==prefs.CurrentSpaceId).ToList();
+        if(visible.Count==0) NewTab(null,false,true);
+        else if(current!=null && visible.Contains(current)) Select(current,false);
+        else Select(visible.OrderByDescending(t=>t.LastActive).First());
+        if(screen!="") PanelFor("");
+        Dirty();
+        CloseOrderSpaces();
+    }
+
+    void ToggleOrderSpaces() {
+        if(spacesWindow!=null) { CloseOrderSpaces(); return; }
+        ShowOrderSpaces();
+    }
+
+    void CloseOrderSpaces() {
+        if(spacesWindow!=null) spacesWindow.Close();
+    }
+
+    void ReshowOrderSpaces() {
+        var card=BuildOrderSpacesCard();
+        if(spacesWindow!=null && spacesWindow.IsVisible) { spacesWindow.UpdateCard(card); return; }
+        spacesWindow=new OrderSpacesWindow(this,card);
+        spacesWindow.Closed+=OrderSpacesClosed;
+        spacesWindow.Show();
+    }
+
+    void OrderSpacesClosed(object s,EventArgs e) {
+        if(spacesWindow==s) {
+            spacesWindow=null;
+            orderModalSpaceName="";orderModalEmoji="✨";orderModalColor="#3B8FF5";
+            emojiPicker=null;colorPicker=null;
+        }
+    }
+
+    internal int OrderSpaceCount => prefs.Spaces.Count;
+    internal int OrderSpaceId(int index) => prefs.Spaces[index].Id;
+
+    void SetTorEngine(int engine) {
+        prefs.TorEngine=engine;
+        torWindow?.RefreshHome();
+        if(settingsTab=="tor" || !string.IsNullOrWhiteSpace(settingsQuery)) RerenderActiveSettings();
+        Dirty();
+    }
+
+    internal void ShowTorSettings() {
+        if(WindowState==WindowState.Minimized) WindowState=WindowState.Normal;
+        Activate();
+        OpenSettingsTab("tor");
+    }
+
+    void OpenTorWindow() {
+        if(torWindow!=null) {
+            if(torWindow.WindowState==WindowState.Minimized)torWindow.WindowState=WindowState.Normal;
+            torWindow.Activate();
+            torWindow.ConnectIfAutomatic();
+            return;
+        }
+        torWindow=new TorWindow(this,prefs);
+        torWindow.Closed+=(s2,e2)=>{ if(torWindow==s2) torWindow=null; };
+        torWindow.Show();
+    }
+
+    void PaintOrderPickers() {
+        if(emojiPicker!=null) {
+            foreach(var b in emojiPicker.Children.OfType<Button>()) {
+                bool on=(b.Tag as string)==orderModalEmoji;
+                b.Background=on?Gold:Clear;
+            }
+        }
+        if(colorPicker!=null) {
+            foreach(var b in colorPicker.Children.OfType<Border>()) {
+                bool on=(b.Tag as string)==orderModalColor;
+                b.BorderBrush=on?Ink:Clear;
+                b.BorderThickness=new Thickness(on?2.5:2);
+            }
+        }
+    }
+
+    Border BuildSpaceCard(SpaceDef sp,int hotkey) {
+        bool current=sp.Id==prefs.CurrentSpaceId;
+        var card=new Border{Width=196,Height=150,Margin=new Thickness(0,0,12,12),Cursor=Cursors.Hand,
+            BorderBrush=current?Gold:Quiet,BorderThickness=new Thickness(current?2:1),
+            CornerRadius=new CornerRadius(R(14)),Background=Surface,SnapsToDevicePixels=true};
+        var col=new StackPanel();
+        var vis=new Grid{Height=64};
+        var visBg=new Border{CornerRadius=new CornerRadius(R(13),R(13),0,0),
+            Background=new LinearGradientBrush(HexColor(sp.Color),HexColor("#20201D"),new Point(0,0),new Point(1,1))};
+        vis.Children.Add(visBg);
+        var emoji=Txt(string.IsNullOrEmpty(sp.Emoji)?"✨":sp.Emoji,30,ColorOf("#FFFFFF"),400);emoji.Margin=new Thickness(14,6,0,0);emoji.HorizontalAlignment=H.Left;emoji.VerticalAlignment=V.Center;
+        vis.Children.Add(emoji);
+        if(hotkey>0 && hotkey<=9) {
+            var kbd=new Border{Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=ColorOf("#2EFFFFFF"),HorizontalAlignment=H.Right,VerticalAlignment=V.Top,Margin=new Thickness(0,9,9,0)};
+            var kt=Txt(hotkey.ToString(),11,ColorOf("#FFFFFF"),700);kt.HorizontalAlignment=H.Center;kt.VerticalAlignment=V.Center;kbd.Child=kt;
+            vis.Children.Add(kbd);
+        }
+        col.Children.Add(vis);
+        var body=new StackPanel{Margin=new Thickness(12,8,12,8)};
+        var nameRow=Row();
+        var nm=Txt(sp.Name,13,Ink,700);nm.VerticalAlignment=V.Center;nm.TextTrimming=TextTrimming.CharacterEllipsis;nm.MaxWidth=140;
+        nameRow.Children.Add(nm);
+        if(current){var tag=Txt("  · "+Loc.T("order_space_current"),10.5,Ink,700);tag.VerticalAlignment=V.Center;nameRow.Children.Add(tag);}
+        body.Children.Add(nameRow);
+        int openTabs=tabs.Count(t=>!t.Closed && t.SpaceId==sp.Id && t.FolderId==0);
+        int folders=tabs.Where(t=>!t.Closed && t.SpaceId==sp.Id && t.FolderId!=0).Select(t=>t.FolderId).Distinct().Count()
+            + prefs.OrderFolders.Count(f=>f.SpaceId==sp.Id && f.Urls.Count>0 && FolderMembers(f).Count==0);
+        var meta=Txt(openTabs+" · "+folders+"  📁",11,HintInk,400);meta.Margin=new Thickness(0,3,0,0);
+        body.Children.Add(meta);
+        if(sp.KidsMode){var kb=Txt(Loc.T("order_kid_toggle"),9.5,Gray,600);kb.TextTrimming=TextTrimming.CharacterEllipsis;kb.Margin=new Thickness(0,4,0,0);kb.MaxWidth=170;body.Children.Add(kb);}
+        col.Children.Add(body);
+        card.Child=col;
+        var spaceId=sp.Id;
+        card.MouseLeftButtonUp+=(s,e)=>SwitchSpace(spaceId);
+        return card;
+    }
+
+    FrameworkElement BuildOrderSpacesCard() {
+        var col=new StackPanel();
+        var head=Columns(36,-1,32);
+        var iconDot=new Border{Width=34,Height=34,CornerRadius=new CornerRadius(17),Background=Gold,VerticalAlignment=V.Center};
+        iconDot.Child=Ico("planet",18,AccentInk,1.7);
+        Place(head,iconDot,0);
+        var tt=new StackPanel{VerticalAlignment=V.Center,Margin=new Thickness(12,0,12,0)};
+        var h=Txt(Loc.T("order_modal_title"),21,Ink,800);tt.Children.Add(h);
+        var s2=Txt(Loc.T("order_modal_sub"),12,HintInk,400);s2.Margin=new Thickness(0,2,0,0);tt.Children.Add(s2);
+        Place(head,tt,1);
+        var x=Btn(Ico("close",15,Ink,2),Loc.T("close_app"),CloseOrderSpaces,30,30,10,Clear,Clear);
+        Place(head,x,2);
+        col.Children.Add(head);
+        if(prefs.Spaces.Count>0) {
+            var wrap=new WrapPanel{Margin=new Thickness(0,18,0,0)};
+            int hotkey=0;
+            foreach(var sp in prefs.Spaces) { hotkey++; wrap.Children.Add(BuildSpaceCard(sp,hotkey)); }
+            col.Children.Add(new ScrollViewer{Content=wrap,MaxHeight=320,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        } else {
+            var empty=new StackPanel{Margin=new Thickness(0,26,0,16),HorizontalAlignment=H.Center};
+            var planetBig=new Border{Width=84,Height=84,CornerRadius=new CornerRadius(42),Background=Gold,HorizontalAlignment=H.Center};
+            planetBig.Child=Ico("planet",40,AccentInk,1.6);
+            empty.Children.Add(planetBig);
+            var eh=Txt(Loc.T("order_spaces_empty"),17,Ink,700);eh.HorizontalAlignment=H.Center;eh.Margin=new Thickness(0,14,0,4);empty.Children.Add(eh);
+            var es=Txt(Loc.T("order_spaces_empty_sub"),12.5,Gray,400);es.TextWrapping=TextWrapping.Wrap;es.MaxWidth=420;es.TextAlignment=TextAlignment.Center;es.HorizontalAlignment=H.Center;empty.Children.Add(es);
+            col.Children.Add(empty);
+        }
+        var namePlate=InputBox(Loc.T("order_space_new"),out var spaceNameBox);
+        namePlate.Margin=new Thickness(0,18,0,0);
+        spaceNameBox.Text=orderModalSpaceName??"";
+        spaceNameBox.TextChanged+=(s,e)=>orderModalSpaceName=spaceNameBox.Text;
+        col.Children.Add(namePlate);
+        var iconLbl=Txt(Loc.T("order_space_icon").ToUpperInvariant(),11,HintInk,700);iconLbl.Margin=new Thickness(2,12,0,5);col.Children.Add(iconLbl);
+        emojiPicker=new WrapPanel{Margin=new Thickness(0,0,0,2)};
+        foreach(var em in SpaceEmojis) {
+            var e3=em;
+            var btn=Btn(Txt(e3,20,Ink,400),e3,()=>{orderModalEmoji=e3;PaintOrderPickers();},42,40,10,Clear,QuietHover);
+            btn.Tag=e3;
+            emojiPicker.Children.Add(btn);
+        }
+        col.Children.Add(emojiPicker);
+        var colorLbl=Txt(Loc.T("order_space_color").ToUpperInvariant(),11,HintInk,700);colorLbl.Margin=new Thickness(2,10,0,5);col.Children.Add(colorLbl);
+        colorPicker=new WrapPanel{Margin=new Thickness(0,0,0,4)};
+        foreach(var c in SpaceColors) {
+            var c2=c;
+            var sw=new Border{Width=30,Height=30,CornerRadius=new CornerRadius(15),Background=ColorOf(c2),Margin=new Thickness(0,0,10,8),Cursor=Cursors.Hand,Tag=c2,BorderBrush=Clear,BorderThickness=new Thickness(2)};
+            sw.MouseLeftButtonUp+=(s,e)=>{orderModalColor=c2;PaintOrderPickers();};
+            colorPicker.Children.Add(sw);
+        }
+        col.Children.Add(colorPicker);
+        var create=Btn(Txt("＋  "+Loc.T("order_space_create"),13.5,Ink,600),Loc.T("order_space_create"),CreateSpace,double.NaN,42,12,Surface,QuietHover);
+        create.HorizontalAlignment=H.Stretch;create.HorizontalContentAlignment=H.Center;create.Margin=new Thickness(0,2,0,0);
+        col.Children.Add(create);
+        var saved=prefs.OrderFolders.Where(f=>f.SpaceId==prefs.CurrentSpaceId && FolderMembers(f).Count==0 && f.Urls.Count>0).ToList();
+        if(saved.Count>0) {
+            var lbl=Txt(Loc.T("order_saved_folders").ToUpperInvariant(),11,HintInk,700);lbl.Margin=new Thickness(2,14,0,6);col.Children.Add(lbl);
+            foreach(var f in saved) {
+                var folder=f;
+                var row=Columns(24,-1,30,30);row.Margin=new Thickness(0,0,0,6);
+                var fv=new Border{Width=20,Height=20,CornerRadius=new CornerRadius(6),Background=ColorOf(folder.Color),VerticalAlignment=V.Center};
+                var fg=Ico("folder",12,ColorOf("#FFFFFF"),1.6);fv.Child=fg;Place(row,fv,0);
+                var nm=Txt(folder.Name+"  ·  "+folder.Urls.Count,12.5,Ink,500);nm.VerticalAlignment=V.Center;nm.Margin=new Thickness(8,0,8,0);nm.TextTrimming=TextTrimming.CharacterEllipsis;nm.MaxWidth=360;
+                Place(row,nm,1);
+                var open=Btn(Ico("play",13,Ink,1.6),Loc.T("order_folder_all"),()=>{OpenSavedFolder(folder);CloseOrderSpaces();},30,26,7,Clear,Clear);
+                Place(row,open,2);
+                var del=Btn(Ico("trash",13,Ink,1.6),Loc.T("order_folder_del"),()=>{prefs.OrderFolders.Remove(folder);prefs.OrderRules.RemoveAll(r=>r.FolderId==folder.Id);Dirty();ReshowOrderSpaces();},30,26,7,Clear,Clear);
+                Place(row,del,3);
+                col.Children.Add(row);
+            }
+        }
+        var hint=Txt(Loc.T("order_hint"),10.5,HintInk,400);hint.Margin=new Thickness(0,14,0,0);hint.HorizontalAlignment=H.Center;col.Children.Add(hint);
+        PaintOrderPickers();
+        var card=new Border{Background=Paper,Padding=new Thickness(22)};
+        card.Child=new ScrollViewer{Content=col,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        return card;
+    }
+
+    void ShowOrderSpaces() {
+        CloseOrderSpaces();
+        var card=BuildOrderSpacesCard();
+        spacesWindow=new OrderSpacesWindow(this,card);
+        spacesWindow.Closed+=OrderSpacesClosed;
+        spacesWindow.Show();
+    }
+
     void Split() {
         if(right!=null){left=right=null;ShowPages();return;}
-        var other=tabs.Count>1?tabs[(tabs.IndexOf(current)+tabs.Count-1)%tabs.Count]:NewTab(null,current.Private,false);
+        var otherPool=tabs.Where(t=>!t.Closed && t.SpaceId==prefs.CurrentSpaceId && t.FolderId==0).ToList();
+        var other=otherPool.Count>1?otherPool[(otherPool.IndexOf(current)+otherPool.Count-1)%otherPool.Count]:NewTab(null,current.Private,false);
         SetSplit(current,other);
     }
     void SetSplit(Tab a,Tab b) {
@@ -1467,6 +2287,7 @@ namespace StenBrowser {
     }
     void Select(Tab t,bool takeFocus=true) {
         if(t==null||t.Closed||closing)return;
+        if(t.FolderId!=0 && !expandedFolders.Contains(t.FolderId)) { t.FolderId=0; RebuildStrip(); }
         bool changedTab=t!=current;
         if(right!=null && t!=left && t!=right)left=right=null;
         if(changedTab && mediaScreen) {mediaScreen=false;Full(false);}
@@ -1666,7 +2487,10 @@ namespace StenBrowser {
             if(w==null || t.Closed || t.Web!=w || closing)return;
             w.CoreWebView2.Navigate(uri);
             if(t==current && !typing)w.Focus();
-        } catch(Exception ex){if(!closing&&!t.Closed&&!t.IsHome)ErrorPage(t,ex.GetBaseException().Message);}
+        } catch(Exception ex){
+            if(WebView2Gate.IsWebView2Error(ex)) { environment=null; if(!closing&&!t.Closed&&!t.IsHome) ErrorPage(t,"Не найден или повреждён Microsoft Edge WebView2 Runtime (0x80070002).",true); }
+            else if(!closing&&!t.Closed&&!t.IsHome) ErrorPage(t,ex.GetBaseException().Message);
+        }
     }
 
     void FileCardPage(Tab t,string path) {
@@ -1776,17 +2600,29 @@ namespace StenBrowser {
             if(w==null || t.Closed || t.Web!=w || closing)return;
             w.CoreWebView2.Navigate(t.Url);
             if(t==current && !typing)w.Focus();
-        } catch(Exception ex){if(!closing&&!t.Closed&&!t.IsHome)ErrorPage(t,ex.GetBaseException().Message);}
+        } catch(Exception ex){
+            if(WebView2Gate.IsWebView2Error(ex)) { environment=null; if(!closing&&!t.Closed&&!t.IsHome) ErrorPage(t,"Не найден или повреждён Microsoft Edge WebView2 Runtime (0x80070002).",true); }
+            else if(!closing&&!t.Closed&&!t.IsHome) ErrorPage(t,ex.GetBaseException().Message);
+        }
     }
 
-    void ErrorPage(Tab t,string details) {
+    void ErrorPage(Tab t,string details,bool offerWebView2Install=false) {
         ResetWeb(t);t.Title=Loc.T("error_open_page");t.IsHome=false;t.IsSettings=false;t.Icon=null;
-        var list=new StackPanel{Width=420,VerticalAlignment=V.Center,HorizontalAlignment=H.Center};
+        var list=new StackPanel{Width=460,VerticalAlignment=V.Center,HorizontalAlignment=H.Center};
         list.Children.Add(Brand(50));
         var title=TxtCentered(t.Title,22,Ink);title.Margin=new Thickness(0,16,0,6);list.Children.Add(title);
         var hint=Txt(details,14,Gray);hint.TextWrapping=TextWrapping.Wrap;hint.TextAlignment=TextAlignment.Center;list.Children.Add(hint);
         var row=Row();row.Margin=new Thickness(0,20,0,0);row.HorizontalAlignment=H.Center;
-        row.Children.Add(Pill(Loc.T("home"),()=>Home(t)));var retry=Pill(Loc.T("retry"),()=>GoUser(t,t.Url),true);retry.Margin=new Thickness(8,0,0,0);row.Children.Add(retry);
+        row.Children.Add(Pill(Loc.T("home"),()=>Home(t)));
+        if(offerWebView2Install) {
+            var fix=Pill("Установить WebView2",()=>{
+                if(WebView2Gate.ShowSetupDialog(true,this)) { environment=null; GoUser(t,t.Url); }
+            },true);
+            fix.Margin=new Thickness(8,0,0,0);row.Children.Add(fix);
+        } else {
+            var retry=Pill(Loc.T("retry"),()=>GoUser(t,t.Url),true);
+            retry.Margin=new Thickness(8,0,0,0);row.Children.Add(retry);
+        }
         list.Children.Add(row);t.Host.Children.Add(Box(list,Paper));
         UI.FadeIn(list,220,10);
         Update(t);
@@ -1835,6 +2671,8 @@ namespace StenBrowser {
             if(url!="about:blank" && !isWeb && !(isFile && t.AllowLocal)) {
                 e.Cancel=true;t.Busy=false;Update(t);return;
             }
+            if(isWeb && !KidsAllows(url)) { e.Cancel=true; t.Busy=false; ShowKidsBlocked(t,url); return; }
+            if(isWeb) MaybeApplyRule(t,url);
             if(isWeb) t.AllowLocal=false;
             t.Busy=true;t.Sleeping=false;
             if(url!="about:blank") {ShowWeb(t);t.Url=url;t.Title=isFile?(Path.GetFileName(Addresses.LocalPath(url)??url)):"Загрузка…";t.Icon=null;}
@@ -2167,7 +3005,10 @@ namespace StenBrowser {
         try {
             c.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
             c.WebResourceRequested+=(s,e)=>{
-                if(t.Closed || !prefs.EnabledPlugins.Contains("adblock")) return;
+                if(t.Closed) return;
+                var tabSpace=prefs.Spaces.FirstOrDefault(s=>s.Id==t.SpaceId);
+                bool kids=tabSpace!=null && tabSpace.KidsMode;
+                if(!kids && !prefs.EnabledPlugins.Contains("adblock")) return;
                 string uri=e.Request.Uri??"";
                 if(uri.Length<12) return;
                 for(int i=0;i<AdHosts.Length;i++) {
@@ -2703,6 +3544,338 @@ namespace StenBrowser {
             foreach(var win in OpenWindows.ToArray()) win.BuildUpdateBar();
             try { if(File.Exists(newExe)) File.Delete(newExe); } catch {}
             MessageBox.Show(this,string.Format(Loc.T("update_error"),ex.GetBaseException().Message),"StenBrowser",MessageBoxButton.OK,MessageBoxImage.Warning);
+        }
+    }
+ }
+
+ sealed class TorLauncher {
+    public event Action<int> Progress;
+    public event Action<string> Exited;
+    public int Percent {get;private set;}
+    public bool Running {get{ try{return proc!=null && !proc.HasExited;}catch{return false;} }}
+    public string DataDir {get{return dataDir;}}
+    public int Socks {get;private set;}
+    public int Control {get;private set;}
+    Process proc;
+    string dataDir;
+
+    static readonly object runtimeLock=new object();
+    public static string FindTorExe(string configured) {
+        var c=(configured??"").Trim().Trim('"');
+        if(c.Length>0)return File.Exists(c)?Path.GetFullPath(c):null;
+        // Extract only the bundled binaries and public data. Each build uses
+        // a separate directory so an upgrade cannot overwrite an active Tor.
+        lock(runtimeLock) {
+            var module=typeof(Boot).Module;
+            var dir=Path.Combine(Boot.Root,"Runtime","Tor-"+module.ModuleVersionId.ToString("N"));
+            Directory.CreateDirectory(dir);
+            using(var stream=module.Assembly.GetManifestResourceStream("tor-runtime"))
+            using(var zip=new System.IO.Compression.ZipArchive(stream)) {
+                foreach(var item in zip.Entries) {
+                    if(item.Name!=item.FullName || string.IsNullOrEmpty(item.Name))throw new InvalidDataException();
+                    var path=Path.Combine(dir,item.Name);
+                    using(var src=item.Open())
+                    using(var buf=new MemoryStream()) {
+                        src.CopyTo(buf);
+                        var bytes=buf.ToArray();
+                        if(File.Exists(path) && File.ReadAllBytes(path).SequenceEqual(bytes))continue;
+                        var temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+                        try {
+                            File.WriteAllBytes(temp,bytes);
+                            if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);
+                        } finally {if(File.Exists(temp))File.Delete(temp);}
+                    }
+                }
+            }
+            return Path.Combine(dir,"tor.exe");
+        }
+    }
+
+    public static string FindLyrebird(string torExe) {
+        if(string.IsNullOrEmpty(torExe)) return null;
+        foreach(var name in new[]{"lyrebird.exe","obfs4proxy.exe"}) {
+            try {
+                var dir=Path.GetDirectoryName(torExe);
+                if(dir!=null) {
+                    var c=Path.Combine(dir,name); if(File.Exists(c)) return c;
+                    c=Path.Combine(dir,"PluggableTransports",name);if(File.Exists(c))return c;
+                    var up=Path.GetDirectoryName(dir);
+                    if(up!=null) { c=Path.Combine(up,name); if(File.Exists(c)) return c; }
+                }
+            } catch {}
+        }
+        return null;
+    }
+
+    public static string LocalBridges() {
+        foreach(var root in new[]{Environment.SpecialFolder.DesktopDirectory,Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86}) {
+            var path=Path.Combine(Environment.GetFolderPath(root),"Tor Browser","Browser","TorBrowser","Data","Tor","torrc");
+            try {
+                if(!File.Exists(path))continue;
+                var lines=File.ReadAllLines(path).Select(l=>l.Trim()).ToList();
+                if(lines.Contains("UseBridges 1"))return string.Join("\n",lines.Where(l=>l.StartsWith("Bridge obfs4 ",StringComparison.OrdinalIgnoreCase)));
+            } catch(IOException) {} catch(UnauthorizedAccessException) {}
+        }
+        return "";
+    }
+
+    public static List<string> ParseBridges(string raw) {
+        var list=new List<string>();
+        foreach(var line in (raw??"").Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)) {
+            var l=line.Trim().Trim('"');
+            if(l.Length==0 || l.StartsWith("#")) continue;
+            if(l.StartsWith("Bridge ",StringComparison.OrdinalIgnoreCase)) l=l.Substring(7).Trim();
+            if(l.Length>0) list.Add(l.Replace("\"",""));
+        }
+        return list;
+    }
+
+    static string Quote(string s) => "\""+(s??"").Replace("\"","")+"\"";
+
+    public bool TryStart(string configuredExe,string bridgesRaw,int socksPort,int controlPort,string torDataDir,out string error) {
+        error=null;
+        if(Running) return true;
+        var exe=configuredExe;
+        if(exe==null){ error=Loc.T("tor_not_found"); return false; }
+        var bridges=ParseBridges(bridgesRaw);
+        var tr=FindLyrebird(exe);
+        if(bridges.Any(b=>b.StartsWith("obfs4",StringComparison.OrdinalIgnoreCase)) && tr==null) { error=Loc.T("tor_lyrebird"); return false; }
+        if(bridges.Any(b=>b.StartsWith("snowflake",StringComparison.OrdinalIgnoreCase) || b.StartsWith("meek",StringComparison.OrdinalIgnoreCase))) { error=Loc.T("tor_bridge_type"); return false; }
+        this.Socks=socksPort; this.Control=controlPort; this.dataDir=torDataDir; this.Percent=0;
+        var config=Path.Combine(torDataDir,"torrc");
+        try {
+            Directory.CreateDirectory(torDataDir);
+            File.WriteAllLines(config,bridges.Select(b=>"Bridge "+b),new UTF8Encoding(false));
+        } catch(Exception ex){error=ex.Message;return false;}
+        var a=new List<string>();
+        void Add(string k,string v){ a.Add(k); a.Add(v); }
+        Add("-f",Quote(config));
+        Add("--SocksPort",socksPort.ToString(CultureInfo.InvariantCulture));
+        Add("--ControlPort",controlPort.ToString(CultureInfo.InvariantCulture));
+        Add("--DataDirectory",Quote(torDataDir));
+        Add("--ClientOnly","1");
+        var bin=Path.GetDirectoryName(exe);
+        foreach(var name in new[]{"geoip","geoip6"}) {
+            var path=Path.Combine(bin,name);
+            if(File.Exists(path))Add(name=="geoip"?"--GeoIPFile":"--GeoIPv6File",Quote(path));
+        }
+        Add("--CookieAuthentication","1");
+        Add("--Log",Quote("notice stdout"));
+        if(bridges.Count>0) Add("--UseBridges","1");
+        if(tr!=null && bridges.Any(b=>b.StartsWith("obfs4",StringComparison.OrdinalIgnoreCase)))
+            Add("--ClientTransportPlugin",Quote("obfs4 exec "+Path.GetFileName(tr)));
+        try {
+            proc=new Process {
+                StartInfo=new ProcessStartInfo(exe) {
+                    UseShellExecute=false, CreateNoWindow=true, WindowStyle=ProcessWindowStyle.Hidden,
+                    RedirectStandardOutput=true, RedirectStandardError=true,
+                    Arguments=string.Join(" ",a),
+                    WorkingDirectory=Path.GetDirectoryName(tr??exe)??Boot.Root,
+                },
+                EnableRaisingEvents=true,
+            };
+            proc.OutputDataReceived+=(s2,e2)=>ParseLog(e2.Data);
+            proc.ErrorDataReceived+=(s2,e2)=>ParseLog(e2.Data);
+            proc.Exited+=(s2,e2)=>{ int c; try{c=proc?.ExitCode??-1;}catch{c=-1;} Exited?.Invoke(string.Format(Loc.T("tor_exited"),c)); };
+            proc.Start();
+            proc.BeginOutputReadLine();
+            proc.BeginErrorReadLine();
+            return true;
+        } catch(Exception ex){ error=ex.Message; Stop(); return false; }
+    }
+
+    void ParseLog(string line) {
+        if(string.IsNullOrEmpty(line)) return;
+        var m=Regex.Match(line,@"Bootstrapped (\d+)%");
+        if(m.Success) {
+            int p;
+            if(int.TryParse(m.Groups[1].Value,NumberStyles.Integer,CultureInfo.InvariantCulture,out p)) {
+                Percent=Math.Max(Percent,p);
+                Progress?.Invoke(Percent);
+            }
+        }
+    }
+
+    public void Stop() {
+        try { if(proc!=null && !proc.HasExited) { proc.Kill(); proc.WaitForExit(2500); } } catch {}
+        proc?.Dispose();
+        proc=null;
+    }
+
+    public bool NewIdentity() {
+        if(string.IsNullOrEmpty(dataDir)) return false;
+        try {
+            var cookie=Path.Combine(dataDir,"control_auth_cookie");
+            if(!Running || !File.Exists(cookie)) return false;
+            var hex=string.Concat(File.ReadAllBytes(cookie).Select(b=>b.ToString("x2")));
+            using(var tcp=new TcpClient()) {
+                tcp.ReceiveTimeout=4000; tcp.SendTimeout=4000;
+                tcp.Connect("127.0.0.1",Control);
+                var st=tcp.GetStream();
+                Write(st,"AUTHENTICATE "+hex+"\r\n");
+                var r1=ReadLine(st);
+                if(!r1.StartsWith("250")) return false;
+                Write(st,"SIGNAL NEWNYM\r\n");
+                var r2=ReadLine(st);
+                Write(st,"QUIT\r\n");
+                return r2.StartsWith("250");
+            }
+        } catch { return false; }
+    }
+
+    static void Write(NetworkStream s,string cmd) { var b=Encoding.ASCII.GetBytes(cmd); s.Write(b,0,b.Length); s.Flush(); }
+
+    static string ReadLine(NetworkStream s) {
+        var sb=new StringBuilder();
+        int by;
+        while((by=s.ReadByte())!=-1) {
+            if(by=='\n') break;
+            sb.Append((char)by);
+            if(sb.Length>512) break;
+        }
+        return sb.ToString().Trim();
+    }
+ }
+
+ sealed class OrderSpacesWindow : Window {
+    readonly Browser owner;
+    readonly Grid contentHost=new Grid();
+    readonly Border frame;
+    readonly Grid root;
+    readonly RectangleGeometry clipGeometry=new RectangleGeometry();
+    readonly Viewbox maxNormalIcon=Ico("max",15,Ink,1.8);
+    readonly Viewbox maxRestoredIcon=Ico("restore",15,Ink,1.8);
+    bool maximized;
+    public OrderSpacesWindow(Browser owner,FrameworkElement card) {
+        this.owner=owner;
+        Title=Loc.T("order_modal_title");
+        Owner=owner;
+        FontFamily=UI.Font;
+        WindowStyle=WindowStyle.None;
+        ResizeMode=ResizeMode.CanResize;
+        AllowsTransparency=true;
+        Background=new SolidColorBrush(Colors.Transparent);
+        ShowInTaskbar=true;
+        MinWidth=680;MinHeight=470;
+        Width=800;Height=550;
+        Left=Math.Max(0,owner.Left+Math.Max(0,(owner.ActualWidth-Width)/2));
+        Top=Math.Max(0,owner.Top+Math.Max(0,(owner.ActualHeight-Height)/2));
+        WindowStartupLocation=WindowStartupLocation.Manual;
+        var chrome=new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(9),GlassFrameThickness=new Thickness(0),CornerRadius=new CornerRadius(0),UseAeroCaptionButtons=false};
+        WindowChrome.SetWindowChrome(this,chrome);
+        UseLayoutRounding=true;
+        frame=new Border{CornerRadius=new CornerRadius(R(18)),Background=Paper,BorderBrush=Quiet,BorderThickness=new Thickness(1),Margin=new Thickness(9),SnapsToDevicePixels=true,
+            Effect=new DropShadowEffect{BlurRadius=44,ShadowDepth=0,Opacity=.45,Direction=90,Color=Colors.Black}};
+        root=new Grid();
+        root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(46)});
+        root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
+        var captionGrid=new Grid{Background=Surface};
+        captionGrid.ColumnDefinitions.Add(new ColumnDefinition());
+        captionGrid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(42)});
+        captionGrid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(42)});
+        captionGrid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(50)});
+        var dragArea=new Border{Background=Clear,HorizontalAlignment=H.Stretch,Cursor=Cursors.SizeAll};
+        dragArea.MouseLeftButtonDown+=CaptionMouseDown;
+        var brand=Row();brand.Margin=new Thickness(12,0,0,0);brand.VerticalAlignment=V.Center;
+        var tile=new Border{Width=24,Height=24,CornerRadius=new CornerRadius(12),Background=Gold};
+        tile.Child=Ico("planet",15,AccentInk,2);
+        brand.Children.Add(tile);
+        var title=Txt(Loc.T("order_modal_title"),13,Ink,600);title.Margin=new Thickness(10,0,0,0);title.VerticalAlignment=V.Center;
+        brand.Children.Add(title);
+        var hint=Txt("Ctrl+Space",10.5,Gray,600);hint.VerticalAlignment=V.Center;hint.Margin=new Thickness(12,0,0,0);
+        hint.Opacity=.85;
+        var pill=new Border{Background=Clear,BorderBrush=Quiet,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Padding=new Thickness(8,2,8,2),Child=hint,VerticalAlignment=V.Center,Margin=new Thickness(12,0,0,0)};
+        brand.Children.Add(pill);
+        dragArea.Child=brand;
+        Grid.SetColumn(dragArea,0);captionGrid.Children.Add(dragArea);
+        var minBtn=CaptionBtn(Ico("min",14,Ink,2.2),()=>WindowState=WindowState.Minimized,Hot);
+        Grid.SetColumn(minBtn,1);captionGrid.Children.Add(minBtn);
+        maxRestoredIcon.Visibility=Vis.Collapsed;
+        var maxHost=new Grid{Width=42,Height=46};
+        maxHost.Children.Add(maxNormalIcon);maxHost.Children.Add(maxRestoredIcon);
+        var maxBtn=CaptionBtnHost(maxHost,()=>ToggleMaximized(),Hot);
+        Grid.SetColumn(maxBtn,2);captionGrid.Children.Add(maxBtn);
+        var closeIconA=Ico("close",15,Ink,2.2);
+        var closeIconB=Ico("close",15,new SolidColorBrush(Colors.White),2.2);
+        closeIconB.Visibility=Vis.Collapsed;
+        var closeHost=new Grid{Width=50,Height=46};closeHost.Children.Add(closeIconA);closeHost.Children.Add(closeIconB);
+        var closeBtn=CaptionBtnHost(closeHost,Close,Danger);
+        closeBtn.MouseEnter+=(s,e)=>{closeIconA.Visibility=Vis.Collapsed;closeIconB.Visibility=Vis.Visible;};
+        closeBtn.MouseLeave+=(s,e)=>{closeIconA.Visibility=Vis.Visible;closeIconB.Visibility=Vis.Collapsed;};
+        Grid.SetColumn(closeBtn,3);captionGrid.Children.Add(closeBtn);
+        var caption=new Border{Background=Surface,BorderBrush=Quiet,BorderThickness=new Thickness(0,0,0,1),Child=captionGrid};
+        Grid.SetRow(caption,0);root.Children.Add(caption);
+        contentHost.Background=Paper;
+        Grid.SetRow(contentHost,1);root.Children.Add(contentHost);
+        contentHost.Children.Add(card);
+        root.Clip=clipGeometry;
+        frame.Child=root;
+        Content=frame;
+        frame.SizeChanged+=(s2,e2)=>UpdateClip();
+        StateChanged+=(s2,e2)=>OnWindowState();
+        KeyDown+=WindowKeyDown;
+        Loaded+=(s2,e2)=>{ Focus(); UpdateClip(); PlayOpenAnimation(); };
+    }
+    public void UpdateCard(FrameworkElement card) {
+        contentHost.Children.Clear();
+        contentHost.Children.Add(card);
+    }
+    void CaptionMouseDown(object s,MouseButtonEventArgs e) {
+        if(e.ChangedButton!=MouseButton.Left) return;
+        if(e.ClickCount==2){ToggleMaximized();return;}
+        if(WindowState==WindowState.Normal) DragMove();
+    }
+    void ToggleMaximized() => WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;
+    void OnWindowState() {
+        maximized=WindowState==WindowState.Maximized;
+        frame.Margin=new Thickness(maximized?0:9);
+        frame.BorderThickness=new Thickness(maximized?0:1);
+        frame.CornerRadius=new CornerRadius(maximized?0:R(18));
+        frame.Effect=maximized?null:new DropShadowEffect{BlurRadius=44,ShadowDepth=0,Opacity=.45,Direction=90,Color=Colors.Black};
+        maxNormalIcon.Visibility=maximized?Vis.Collapsed:Vis.Visible;
+        maxRestoredIcon.Visibility=maximized?Vis.Visible:Vis.Collapsed;
+        UpdateClip();
+    }
+    void UpdateClip() {
+        double r=maximized?0:R(18);
+        if(frame.ActualWidth>1 && frame.ActualHeight>1) clipGeometry.Rect=new Rect(0,0,frame.ActualWidth,frame.ActualHeight);
+        clipGeometry.RadiusX=r;clipGeometry.RadiusY=r;
+    }
+    void PlayOpenAnimation() {
+        Opacity=0;
+        var ease=new CubicEase{EasingMode=EasingMode.EaseOut};
+        frame.RenderTransform=new ScaleTransform(.965,.965);
+        frame.RenderTransformOrigin=new Point(.5,.5);
+        BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(170)){EasingFunction=ease});
+        ((ScaleTransform)frame.RenderTransform).BeginAnimation(ScaleTransform.ScaleXProperty,new DoubleAnimation(.965,1,TimeSpan.FromMilliseconds(240)){EasingFunction=ease});
+        ((ScaleTransform)frame.RenderTransform).BeginAnimation(ScaleTransform.ScaleYProperty,new DoubleAnimation(.965,1,TimeSpan.FromMilliseconds(240)){EasingFunction=ease});
+    }
+    Button CaptionBtn(UIElement icon,Action action,Brush hover) {
+        return CaptionBtnHost(new Grid{Width=42,Height=46,Children={icon}},action,hover);
+    }
+    Button CaptionBtnHost(Grid content,Action action,Brush hover) {
+        var b=new Button{Content=content,Background=Clear,BorderThickness=new Thickness(0),Cursor=Cursors.Hand,Padding=new Thickness(0),HorizontalContentAlignment=H.Stretch,VerticalContentAlignment=V.Stretch,Focusable=false};
+        b.Click+=(s,e)=>action();
+        var tpl=new ControlTemplate(typeof(Button));
+        var border=new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Button.BackgroundProperty));
+        var cp=new FrameworkElementFactory(typeof(ContentPresenter));
+        border.AppendChild(cp);
+        tpl.VisualTree=border;
+        b.Template=tpl;
+        b.MouseEnter+=(s,e)=>b.Background=hover;
+        b.MouseLeave+=(s,e)=>b.Background=Clear;
+        return b;
+    }
+    void WindowKeyDown(object s,KeyEventArgs e) {
+        var mod=Keyboard.Modifiers;Key key=e.Key==Key.System?e.SystemKey:e.Key;
+        if(key==Key.Escape){Close();e.Handled=true;return;}
+        if(mod==ModifierKeys.Control && key==Key.Space){owner.CycleSpace(1);e.Handled=true;return;}
+        bool editing=e.OriginalSource is TextBox;
+        if(mod==ModifierKeys.None && !editing && key>=Key.D1 && key<=Key.D9) {
+            int idx=key-Key.D1;
+            if(idx<owner.OrderSpaceCount) owner.SwitchSpace(owner.OrderSpaceId(idx));
+            e.Handled=true;
         }
     }
  }

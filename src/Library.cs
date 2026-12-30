@@ -209,6 +209,7 @@ namespace StenBrowser {
         bool Matches(string text)=>text!=null && text.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0;
         if(screen=="tabs") {
             foreach(var t in tabs) {
+                if(t.SpaceId!=prefs.CurrentSpaceId) continue;
                 if(Matches(t.Title+" "+t.Url)) {
                     if(q!="") Item(t.Title,t.Private?Loc.T("private_tab"):t.IsSettings?Loc.T("settings"):t.IsHome?"StenBrowser":DisplayUrl(t),t.Private?"private":t.IsSettings?"tune":t.AllowLocal?"file":"globe",()=>Select(t),()=>CloseTab(t),current==t);
                     else TabItemRow(t);
@@ -446,7 +447,8 @@ namespace StenBrowser {
                 trackBrush.BeginAnimation(SolidColorBrush.ColorProperty,null);trackBrush.Color=toCol;
             }
         }
-        var b=Btn(row,label,()=>{value=!value;Redraw(true);changed(value);Dirty();},double.NaN,string.IsNullOrEmpty(desc)?44:58,11);
+        var b=Btn(row,label,()=>{value=!value;Redraw(true);changed(value);Dirty();},double.NaN,double.NaN,11);
+        b.MinHeight=string.IsNullOrEmpty(desc)?44:58;
         b.HorizontalContentAlignment=H.Stretch;b.Padding=new Thickness(6,2,6,2);
         (target??list).Children.Add(b);
     }
@@ -476,6 +478,8 @@ namespace StenBrowser {
             ("appearance",Loc.T("appearance"),"sun"),
             ("custom",Loc.T("customization"),"palette"),
             ("tabs",Loc.T("tabs_and_windows"),"tabs"),
+            ("order",Loc.T("order_title"),"zap"),
+            ("tor",Loc.T("tor_title"),"onion"),
             ("optimization",Loc.T("optimization"),"zap"),
             ("privacy",Loc.T("privacy"),"shield"),
             ("files",Loc.T("files"),"folder"),
@@ -491,7 +495,7 @@ namespace StenBrowser {
 
         var topSearchWrap=new Border{Background=Paper,BorderBrush=NavBorder,BorderThickness=new Thickness(0,0,0,1),Padding=new Thickness(32,16,32,16)};
         var searchBox=InputBox(Loc.T("search_settings"),out var sInput);
-        searchBox.MaxWidth=740;searchBox.HorizontalAlignment=H.Left;searchBox.Width=560;
+        searchBox.MaxWidth=760;searchBox.HorizontalAlignment=H.Left;searchBox.Width=560;
         sInput.Text=settingsQuery;
         topSearchWrap.Child=searchBox;
         DockPanel.SetDock(topSearchWrap,Dock.Top);
@@ -500,10 +504,10 @@ namespace StenBrowser {
         var contentHost=new StackPanel{MaxWidth=760,HorizontalAlignment=H.Left,Margin=new Thickness(32,10,32,48)};
         var scroller=new ScrollViewer{Content=contentHost,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
         rightDock.Children.Add(scroller);
-        rightDock.SizeChanged+=(s,e)=>{
-            double avail=Math.Max(220,rightDock.ActualWidth-64);
-            searchBox.Width=Math.Min(760,avail);
-            contentHost.Width=Math.Min(760,avail);
+        scroller.ScrollChanged+=(s,e)=>{
+            if(e.OriginalSource!=scroller || e.ViewportWidthChange==0)return;
+            double width=Math.Min(760,Math.Max(220,e.ViewportWidth-64));
+            searchBox.Width=contentHost.Width=width;
         };
 
         void BuildNav() {
@@ -542,6 +546,41 @@ namespace StenBrowser {
         foreach(var t in tabs) if(t.IsSettings) BuildSettingsPage(t);
     }
 
+    void WallpaperPicker(StackPanel card,bool tor,Action refresh) {
+        var choices=new System.Windows.Controls.Primitives.UniformGrid{Columns=tor?4:3};
+        choices.SizeChanged+=(s,e)=>choices.Columns=tor?(e.NewSize.Width<520?2:4):3;
+        card.Children.Add(choices);
+        foreach(int id in tor?new[]{-1,4,5,2}:new[]{0,4,5,1,2,3}) {
+            int theme=id<0?prefs.Theme:id;
+            bool active=(tor?prefs.TorWallpaper:prefs.Theme)==id;
+            string name=Loc.T(id<0?"wall_same":WallpaperKeys[id]);
+            var tile=new StackPanel();
+            bool empty=theme==3 && string.IsNullOrEmpty(prefs.CustomWallpaper);
+            var sample=Box(empty?Ico("image",22,Gray):null,empty?Quiet:Wallpaper(theme,prefs.CustomWallpaper),10);
+            sample.Height=62;
+            if(active) {
+                var check=Box(Ico("check",14,AccentInk,2.5),Gold,12);
+                check.Width=check.Height=22;check.Margin=new Thickness(6);
+                check.HorizontalAlignment=H.Right;check.VerticalAlignment=V.Top;
+                sample.Child=check;
+            }
+            tile.Children.Add(sample);
+            var label=TxtCentered(name,12.5,Ink);
+            label.Margin=new Thickness(0,5,0,0);
+            tile.Children.Add(label);
+            var button=Btn(tile,name,()=>{
+                if(id==3 && empty) {PickCustomWallpaper();return;}
+                if(tor){prefs.TorWallpaper=id;torWindow?.RefreshHome();Dirty();}
+                else {prefs.Theme=id;RefreshHomes();}
+                refresh();
+            },double.NaN,98,13,active?Light:Clear,Hot);
+            button.Margin=new Thickness(2);button.HorizontalContentAlignment=H.Stretch;button.Padding=new Thickness(6,0,6,0);
+            button.MouseEnter+=(s,e)=>AnimateY(sample,-3);
+            button.MouseLeave+=(s,e)=>AnimateY(sample,0);
+            choices.Children.Add(button);
+        }
+    }
+
     void RenderSettingsInto(StackPanel target,bool animate) {
         target.Children.Clear();
         string q=(settingsQuery??"").Trim();
@@ -552,6 +591,8 @@ namespace StenBrowser {
         bool sApp=searching || settingsTab=="appearance";
         bool sCus=searching || settingsTab=="custom";
         bool sTabs=searching || settingsTab=="tabs";
+        bool sOrder=searching || settingsTab=="order";
+        bool sTor=searching || settingsTab=="tor";
         bool sOpt=searching || settingsTab=="optimization";
         bool sPriv=searching || settingsTab=="privacy";
         bool sFiles=searching || settingsTab=="files";
@@ -655,24 +696,10 @@ namespace StenBrowser {
             Hint("По умолчанию при первом входе включена системная тема Windows (сейчас: "+(UI.SystemPrefersDark()?"тёмная":"светлая")+").",card);
         }
 
-        if(sApp && Match("фон обои долина мёд графит своя картинка затемнение часы секунды приветствие ярлыки")) {
+        if(sApp && Match("фон обои долина мёд графит сумерки север анимировать небо анимация своя картинка затемнение часы дата секунды приветствие ярлыки названия логотип главная wallpaper twilight north sky animate logo date shortcuts")) {
             Heading(Loc.T("set_wallpaper"),target);
             var card=(StackPanel)Card(target).Child;
-            var choices=Columns(-1,-1,-1,-1);card.Children.Add(choices);
-            string[] themes={"Долина","Мёд","Графит","Свой фон"};
-            for(int i=0;i<4;i++) {
-                int j=i;
-                var sp=new StackPanel();
-                var sample=Box(j==3 && string.IsNullOrEmpty(prefs.CustomWallpaper)?Ico("image",20,Gray):null,Wallpaper(j,prefs.CustomWallpaper),9);
-                sample.Height=54;sample.BorderBrush=Quiet;sample.BorderThickness=new Thickness(1);
-                sp.Children.Add(sample);
-                var name=TxtCentered(themes[j],12,prefs.Theme==j?AccentInk:Ink);name.Margin=new Thickness(0,6,0,0);sp.Children.Add(name);
-                var button=Place(choices,Btn(sp,themes[j],()=>{
-                    if(j==3 && string.IsNullOrEmpty(prefs.CustomWallpaper)) { PickCustomWallpaper(); return; }
-                    prefs.Theme=j;RefreshHomes();RenderSettingsInto(target,false);
-                },double.NaN,94,11,prefs.Theme==j?Gold:Clear,prefs.Theme==j?GoldHot:Hot),i);
-                button.Margin=new Thickness(3);button.HorizontalContentAlignment=H.Stretch;button.Padding=new Thickness(5,0,5,0);
-            }
+            WallpaperPicker(card,false,()=>RenderSettingsInto(target,false));
 
             var wRow=new WrapPanel{Margin=new Thickness(4,10,4,6)};
             var pickW=Pill(Loc.T("set_wallpaper_pick"),PickCustomWallpaper);pickW.Margin=new Thickness(0,0,6,6);wRow.Children.Add(pickW);
@@ -682,7 +709,7 @@ namespace StenBrowser {
             }
             card.Children.Add(wRow);
 
-            var dimLbl=Txt("Затемнение фонового изображения: "+prefs.WallpaperDim+"%",13.5,Ink,500);dimLbl.Margin=new Thickness(6,6,6,6);card.Children.Add(dimLbl);
+            var dimLbl=Txt(Loc.T("set_wallpaper_dim")+" · "+prefs.WallpaperDim+"%",13.5,Ink,500);dimLbl.Margin=new Thickness(6,6,6,6);card.Children.Add(dimLbl);
             var dimRow=new WrapPanel{Margin=new Thickness(4,0,4,8)};
             foreach(var d in new[]{0,15,30,45,60}) {
                 int val=d;bool active=prefs.WallpaperDim==val;
@@ -691,16 +718,23 @@ namespace StenBrowser {
             }
             card.Children.Add(dimRow);
 
+            Toggle(Loc.T("set_home_motion"),prefs.HomeMotion,v=>{prefs.HomeMotion=v;RefreshHomes();},card,
+                string.Join(" · ",Loc.T("wall_valley"),Loc.T("wall_dusk"),Loc.T("wall_north")));
+            Heading(Loc.T("set_home_elements"),target);
+            card=(StackPanel)Card(target).Child;
+            Toggle(Loc.T("set_show_logo"),prefs.ShowHomeLogo,v=>{prefs.ShowHomeLogo=v;RefreshHomes();},card);
             Toggle(Loc.T("set_show_clock"),prefs.Clock,v=>{prefs.Clock=v;RefreshHomes();},card);
+            Toggle(Loc.T("set_show_date"),prefs.ShowDate,v=>{prefs.ShowDate=v;RefreshHomes();},card);
             Toggle(Loc.T("set_clock_24"),prefs.Clock24,v=>{prefs.Clock24=v;UpdateClocks();},card);
             Toggle(Loc.T("set_show_sec"),prefs.ShowSeconds,v=>{prefs.ShowSeconds=v;UpdateClockInterval();UpdateClocks();},card);
-            Toggle(Loc.T("set_show_greeting"),prefs.ShowGreeting,v=>{prefs.ShowGreeting=v;RefreshHomes();},card,"«Доброе утро» / «Добрый вечер» или свой текст ниже");
+            Toggle(Loc.T("set_show_greeting"),prefs.ShowGreeting,v=>{prefs.ShowGreeting=v;RefreshHomes();RenderSettingsInto(target,false);},card);
             if(prefs.ShowGreeting) {
-                var gb=InputBox("Свой текст приветствия (пусто — автоматически)",out var gu);gu.Text=prefs.CustomGreeting;gb.Margin=new Thickness(6,2,6,8);
+                var gb=InputBox(Loc.T("set_custom_greeting"),out var gu);gu.Text=prefs.CustomGreeting;gb.Margin=new Thickness(6,2,6,8);
                 gu.TextChanged+=(s,e)=>{prefs.CustomGreeting=gu.Text;UpdateClocks();Dirty();};
                 card.Children.Add(gb);
             }
             Toggle(Loc.T("set_show_shortcuts"),prefs.Shortcuts,v=>{prefs.Shortcuts=v;RefreshHomes();},card,"Ярлыки можно перетаскивать для сортировки или прямо на панель вкладок");
+            Toggle(Loc.T("set_shortcut_labels"),prefs.ShowShortcutLabels,v=>{prefs.ShowShortcutLabels=v;RefreshHomes();},card);
         }
 
         // 3. КАСТОМИЗАЦИЯ
@@ -801,6 +835,83 @@ namespace StenBrowser {
             Hint("Перетаскивание работает везде: переставляйте вкладки, выносите их за пределы окна в новое окно, перетаскивайте ссылки со страниц, закладок и ярлыков на панель вкладок или на панель закладок. Клавиши: Ctrl+Shift+PageUp / PageDown.",card);
         }
 
+        // 4bis. ПОРЯДОК
+        if(sOrder && Match("порядок порядок чистка дубликаты папки пространства spaces order folder")) {
+            Heading(Loc.T("order_title"),target);
+            var card=(StackPanel)Card(target).Child;
+            var thrLbl=Txt("Порог напоминания об очистке вкладок (0 — выключено)",13.5,Ink,500);thrLbl.Margin=new Thickness(6,2,6,6);card.Children.Add(thrLbl);
+            var thr=new WrapPanel{Margin=new Thickness(4,0,4,8)};
+            foreach(var v in new[]{0,5,10,15,25,35,50}) {
+                int val=v;bool active=prefs.OrderCleanupThreshold==val;
+                var b=Btn(Txt(val==0?"Выкл":val.ToString(),12.5,active?AccentInk:Ink,active?700:500),val.ToString(),()=>{prefs.OrderCleanupThreshold=val;Dirty();RefreshOrderBar();RenderSettingsInto(target,false);},double.NaN,34,8,active?Gold:Surface,active?GoldHot:Hot);
+                b.Padding=new Thickness(13,0,13,0);b.Margin=new Thickness(0,0,6,6);thr.Children.Add(b);
+            }
+            card.Children.Add(thr);
+            Toggle("Авто-папки по домену",prefs.AutoFolders,v=>prefs.AutoFolders=v,card,"Предлагать собирать одно-доменные вкладки в папку (кнопка на плашке «Может закроем?» и в контекстном меню вкладки)");
+            Toggle("Предложения чистки",prefs.OrderSuggestions,v=>{prefs.OrderSuggestions=v;RefreshOrderBar();},card,"Показывать плашку «Может закроем?» при превышении порога");
+            Toggle("Показывать выгоду в МБ",prefs.OrderShowFreedMb,v=>{prefs.OrderShowFreedMb=v;RefreshOrderBar();},card);
+            Toggle("Кнопка «Пространства» в панели",prefs.OrderShowPlanet,v=>{prefs.OrderShowPlanet=v;ApplyTheme(true);},card,"Иконка планеты справа в навигационной панели (Ctrl+Space — следующее пространство)");
+            Hint("«Порядок» учится вашим правилам: сложил вкладки домена в папку — следующая вкладка с этого домена попадёт туда же. Правила видны и удаляются ниже.",card);
+
+            Heading(Loc.T("order_rules"),target);
+            var rulesCard=(StackPanel)Card(target).Child;
+            var rules=prefs.OrderRules.ToList();
+            if(rules.Count==0) rulesCard.Children.Add(Txt("Правил пока нет — сложите вкладку домена в папку, и правило появится.",13,Gray));
+            foreach(var r in rules) {
+                var rule=r;
+                var f=prefs.OrderFolders.FirstOrDefault(x=>x.Id==rule.FolderId);
+                var row=Columns(-1,0);row.Margin=new Thickness(0,0,0,4);
+                Place(row,Txt(rule.Domain+"  →  "+(f!=null?f.Name:"?"),13,Ink,500),0);
+                var forget=Pill(Loc.T("order_rule_forget"),()=>{prefs.OrderRules.Remove(rule);Dirty();RenderSettingsInto(target,false);});
+                Place(row,forget,1);
+                rulesCard.Children.Add(row);
+            }
+
+            Heading(Loc.T("order_spaces"),target);
+            var spCard=(StackPanel)Card(target).Child;
+            if(prefs.Spaces.Count==0) Hint(Loc.T("order_spaces_empty_sub"),spCard);
+            foreach(var sp in prefs.Spaces) {
+                var space=sp;
+                var row=Columns(0,-1,0,0);row.Margin=new Thickness(0,0,0,6);row.VerticalAlignment=V.Center;
+                Place(row,Txt(space.Emoji+" "+space.Name,13.5,Ink,600),0);
+                if(prefs.Spaces.Count>0) {
+                    var delSpace=Pill(Loc.T("order_space_delete"),()=>{
+                        int fallback=prefs.Spaces.FirstOrDefault(s=>s.Id!=space.Id)?.Id ?? 0;
+                        foreach(var t in tabs.Where(t=>t.SpaceId==space.Id)) t.SpaceId=fallback;
+                        foreach(var f2 in prefs.OrderFolders.Where(f2=>f2.SpaceId==space.Id)) f2.SpaceId=fallback;
+                        bool wasCurrent=prefs.CurrentSpaceId==space.Id;
+                        prefs.Spaces.Remove(space);
+                        if(wasCurrent) {
+                            prefs.CurrentSpaceId=fallback;
+                            var target2=prefs.Spaces.FirstOrDefault(s=>s.Id==fallback);
+                            if(target2!=null) {
+                                prefs.Pins=target2.Pins;prefs.AppTheme=target2.AppTheme;prefs.AccentIndex=target2.AccentIndex;prefs.Theme=target2.Theme;prefs.CustomWallpaper=target2.CustomWallpaper??"";prefs.Engine=target2.Engine;
+                            }
+                            if(!tabs.Any(t2=>!t2.Closed && t2.SpaceId==prefs.CurrentSpaceId)) NewTab(null,false,true);
+                        }
+                        Dirty();
+                        ApplyTheme(true);
+                        RebuildStrip();
+                        RenderSettingsInto(target,false);
+                    });
+                    delSpace.Margin=new Thickness(8,0,0,0);
+                    Place(row,delSpace,3);
+                }
+                var kidsPill=Pill("🧸",()=>{space.KidsMode=!space.KidsMode;Dirty();RenderSettingsInto(target,false);},space.KidsMode);
+                kidsPill.Margin=new Thickness(0,0,0,0);
+                Place(row,kidsPill,2);
+                spCard.Children.Add(row);
+                if(space.KidsMode) {
+                    var domBox=InputBox(Loc.T("order_kid_allowed"),out var domInput);domInput.Text=string.Join(", ",space.AllowedDomains);domBox.Margin=new Thickness(4,0,4,8);
+                    domInput.TextChanged+=(s,e)=>{space.AllowedDomains=domInput.Text.Split(',').Select(x=>x.Trim()).Where(x=>x.Length>0).ToList();Dirty();};
+                    spCard.Children.Add(domBox);
+                }
+            }
+            var newSpace=Pill("＋  "+Loc.T("order_space_create"),CreateSpace,true);
+            newSpace.Margin=new Thickness(4,6,4,2);
+            spCard.Children.Add(newSpace);
+        }
+
         // 5. ОПТИМИЗАЦИЯ
         if(sOpt && Match("оптимизация память озу ram скорость gpu ускорение анимации спящие сон кеш производительность")) {
             Heading(Loc.T("set_perf"),target);
@@ -851,7 +962,7 @@ namespace StenBrowser {
 
             Heading(Loc.T("set_perf"),target);
             var oCard=(StackPanel)Card(target).Child;
-            Toggle(Loc.T("set_animations"),prefs.Animations,v=>{prefs.Animations=v;UI.AnimationsEnabled=v;UpdateLoadingBar(current.Busy);},oCard,"Отключите для максимального отклика на слабых ПК");
+            Toggle(Loc.T("set_animations"),prefs.Animations,v=>{prefs.Animations=v;UI.AnimationsEnabled=v;UpdateLoadingBar(current.Busy);RefreshHomes();},oCard,"Отключите для максимального отклика на слабых ПК");
             Toggle(Loc.T("set_lazy_restore"),prefs.LazyRestore,v=>prefs.LazyRestore=v,oCard,"Восстановленные вкладки не тратят ОЗУ до первого клика");
             Toggle(Loc.T("set_auto_sleep"),prefs.AutoSleepTabs,v=>prefs.AutoSleepTabs=v,oCard,"Освобождает память у фоновых вкладок без звука и закрепления");
             if(prefs.AutoSleepTabs) {
@@ -875,6 +986,87 @@ namespace StenBrowser {
                 b.Padding=new Thickness(11,0,11,0);b.Margin=new Thickness(0,0,6,4);dcRow.Children.Add(b);
             }
             oCard.Children.Add(dcRow);
+        }
+
+        // 5B. TOR
+        if(sTor && Match("tor тор onion аноним анонимность мост bridge луковиц приватный tor.exe сеть подключение поиск поисковик фон обои запуск javascript попапы скачивание файлов downloads popups scripts search engine wallpaper connection")) {
+            Heading(Loc.T("tor_home_title"),target);
+            var main=(StackPanel)Card(target).Child;
+            var launch=Columns(-1,0);
+            launch.Margin=new Thickness(4,4,4,8);
+            var desc=Place(launch,Txt(Loc.T("tor_desc"),13,Ink,500));
+            desc.TextWrapping=TextWrapping.Wrap;desc.Margin=new Thickness(0,0,16,0);
+            Place(launch,Pill(Loc.T("tor_open"),OpenTorWindow,true),1).ToolTip="Ctrl+Alt+T";
+            main.Children.Add(launch);
+            var pathBox=InputBox(Loc.T("tor_path"),out var tbPath);
+            pathBox.Margin=new Thickness(4,6,4,4);
+            tbPath.Text=prefs.TorExePath??"";
+            tbPath.ToolTip=Loc.T("tor_path_hint");
+            tbPath.TextChanged+=(s2,e2)=>{prefs.TorExePath=tbPath.Text;torWindow?.ResetConnectionError();Dirty();};
+            var pathRow=Columns(-1,0);
+            var row=Row();row.Margin=new Thickness(3,6,4,4);
+            var browse=Pill(Loc.T("tor_browse"),()=>{
+                var dlg=new OpenFileDialog{Title=Loc.T("tor_browse"),Filter="tor.exe|tor.exe|*.*|*.*"};
+                if(dlg.ShowDialog(this)==true) tbPath.Text=dlg.FileName;
+            });
+            var detect=Pill(Loc.T("tor_detect"),async ()=>{
+                var path=tbPath.Text;
+                try {
+                    var f=await System.Threading.Tasks.Task.Run(()=>TorLauncher.FindTorExe(path));
+                    if(!closing)MessageBox.Show(this,f==null?Loc.T("tor_not_found"):string.Format(Loc.T("tor_found"),f),"StenBrowser");
+                } catch(Exception ex){if(!closing)MessageBox.Show(this,ex.Message,"StenBrowser");}
+            });
+            detect.Margin=new Thickness(8,0,0,0);
+            row.Children.Add(browse);row.Children.Add(detect);
+            pathRow.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            pathRow.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            Place(pathRow,pathBox);Place(pathRow,row,1);
+            pathRow.SizeChanged+=(s,e)=>{
+                bool narrow=e.NewSize.Width<570;
+                Grid.SetRow(row,narrow?1:0);
+                Grid.SetColumn(row,narrow?0:1);
+            };
+            main.Children.Add(pathRow);
+            Hint(Loc.T("tor_path_hint"),main);
+            Toggle(Loc.T("tor_auto"),prefs.TorAutoStart,v=>prefs.TorAutoStart=v,main);
+            Hint(Loc.T("tor_disclaimer"),main);
+
+            Heading(Loc.T("set_wallpaper"),target);
+            var design=(StackPanel)Card(target).Child;
+            WallpaperPicker(design,true,()=>RenderSettingsInto(target,false));
+            var choose=Columns(-1,0);
+            choose.Margin=new Thickness(6,12,6,4);
+            var caption=Place(choose,Txt(Loc.T("set_search_default"),14,Ink,500));
+            caption.TextWrapping=TextWrapping.Wrap;
+            var engineRow=Row();
+            engineRow.Children.Add(Txt(Addresses.EngineName(prefs.TorEngine),13.5,Ink,600));
+            var down=Ico("down",15,Ink);down.Margin=new Thickness(10,0,0,0);
+            engineRow.Children.Add(down);
+            var engine=Place(choose,Btn(engineRow,Loc.T("pick_engine"),null,double.NaN,36,11,Quiet,QuietHover),1);
+            engine.Padding=new Thickness(14,0,14,0);
+            engine.Click+=(s,e)=>{
+                var menu=Menu();
+                for(int i=-1;i<Addresses.Engines.Length;i++) {
+                    int n=i;
+                    Option(menu,Addresses.EngineName(n),()=>SetTorEngine(n),prefs.TorEngine==n?"check":null);
+                }
+                ShowMenu(engine,menu,true);
+            };
+            design.Children.Add(choose);
+
+            Heading(Loc.T("privacy")+" · Tor",target);
+            var privacy=(StackPanel)Card(target).Child;
+            Toggle(Loc.T("set_scripts"),prefs.TorScripts,v=>{prefs.TorScripts=v;torWindow?.RefreshHome();},privacy);
+            Toggle(Loc.T("set_popups"),prefs.TorBlockPopups,v=>prefs.TorBlockPopups=v,privacy);
+            Toggle(Loc.T("tor_downloads"),prefs.TorBlockDownloads,v=>prefs.TorBlockDownloads=v,privacy);
+
+            Heading(Loc.T("tor_bridges"),target);
+            var tCard=(StackPanel)Card(target).Child;
+            var bridges=new TextBox{Height=96,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,FontFamily=UI.Font,FontSize=12,Padding=new Thickness(10,8,10,8),Background=Surface,Foreground=Ink,BorderBrush=Quiet,BorderThickness=new Thickness(1),CaretBrush=Ink,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new Thickness(2,0,2,2),Text=prefs.TorBridges??""};
+            bridges.TextChanged+=(s2,e2)=>{prefs.TorBridges=bridges.Text;torWindow?.ResetConnectionError();Dirty();};
+            tCard.Children.Add(bridges);
+            Toggle(Loc.T("tor_local_bridges"),prefs.TorLocalBridges,v=>prefs.TorLocalBridges=v,tCard);
+            Hint(Loc.T("tor_bridges_hint"),tCard);
         }
 
         // 6. ПРИВАТНОСТЬ
@@ -1007,7 +1199,11 @@ namespace StenBrowser {
         }
 
         if(target.Children.Count==0) Hint(Loc.T("set_not_found")+" «"+q+"»",target);
-        if(animate) UI.FadeIn(target,190,10);
+        if(animate && UI.AnimationsEnabled) {
+            int order=0;
+            foreach(FrameworkElement item in target.Children)
+                FadeIn(item,205,9,Math.Min(120,22*order++));
+        }
     }
 
     void ApplyLanguageLive(string lang) {

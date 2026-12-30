@@ -32,13 +32,14 @@ namespace StenBrowser {
             var img=LoadCustomWallpaper(customPath);
             if(img!=null) return new ImageBrush(img){Stretch=Stretch.UniformToFill};
         }
-        return new ImageBrush(Valley){Stretch=Stretch.Fill,AlignmentY=AlignmentY.Bottom};
+        var valley=theme==4?Dusk.Value:theme==5?North.Value:Valley;
+        return new ImageBrush(valley){Stretch=Stretch.Fill,AlignmentY=AlignmentY.Bottom};
     }
-    static FrameworkElement Wordmark(bool dark) {
+    static FrameworkElement Wordmark(bool dark,bool tor=false,bool white=false) {
         var row=Row();row.HorizontalAlignment=H.Center;
         row.Children.Add(Brand(74,true,!dark));
         // Custom geometric lettering for the start screen.
-        var letters=new Shape {Fill=dark?Gold:Ink,Data=Geometry.Parse(
+        var letters=new Shape {Fill=white?White:dark?Gold:ColorOf("#20201D"),Data=Geometry.Parse(
             "F0 M51 18 L37.5 21 C36 15 32 12 25 12 C19 12 15.5 14.7 15.5 18.5 C15.5 22.5 18.4 24 28.5 26.5 C44.5 30 52 35 52 47 C52 60.5 40.5 68 25.5 68 C11.5 68 2 61 0 48 L13.8 45 C15 52 20 55 27 55 C34 55 37 52.5 37 48.5 C37 44 33.5 42.3 23 40 C9 37 1 32 1 20 C1 7 11.3 0 25.7 0 C39.7 0 48.5 6 51 18 Z "+
             "M62 6H76V18H89V30H76V49Q76 57 89 54V66Q62 72 62 51V30H54V18H62Z "+
             "M142 46H106C107 53 112 56.5 118.5 56.5 Q126 56.5 130 50.8 L141 56 Q134 68 118 68 C102 68 91.5 58 91.5 42 C91.5 27 102.5 16.6 117 16.6 C134 16.6 144 28 142 46 Z M106 37H128 Q126.5 28 117 28 Q108.5 28 106 37Z "+
@@ -51,7 +52,18 @@ namespace StenBrowser {
             "M521 46 H485 C486 53 491 56.5 497.5 56.5 Q505 56.5 509 50.8 L520 56 Q513 68 497 68 C481 68 470.5 58 470.5 42 C470.5 27 481.5 16.6 496 16.6 C513 16.6 523 28 521 46 Z M485 37 H507 Q505.5 28 496 28 Q487.5 28 485 37 Z "+
             "M527 18 H541 V25.5 C543.4 19.8 547.8 16.6 553.8 16.6 C555.2 16.6 556.4 16.8 557.2 17.1 V30.8 C556 30.4 554.6 30.2 553 30.2 C545.8 30.2 541.5 34.5 541.5 42.5 V66.5 H527 Z"),
             Stretch=Stretch.Uniform,Height=64,Width=525,Margin=new Thickness(15,0,0,1),VerticalAlignment=V.Center};
-        row.Children.Add(letters);return row;
+        row.Children.Add(letters);
+        if(tor) {
+            var suffix=new Shape {Fill=dark?Gold:ColorOf("#513483"),Stretch=Stretch.Uniform,Height=64,Width=140,
+                VerticalAlignment=V.Center,Margin=new Thickness(19,0,0,1),Data=Geometry.Parse(
+                "F0 M0 1H54V14H34V66H20V14H0Z "+
+                "M69 16C85 16 95 27 95 42C95 57 85 68 69 68C53 68 43 57 43 42C43 27 53 16 69 16Z "+
+                "M69 28C61 28 57 34 57 42C57 50 61 56 69 56C77 56 81 50 81 42C81 34 77 28 69 28Z "+
+                "M101 18H115V26Q119 15 132 17V31Q117 29 115 42V66H101Z")};
+            row.Children.Add(suffix);
+        }
+        System.Windows.Automation.AutomationProperties.SetName(row,tor?Loc.T("tor_home_title"):"StenBrowser");
+        return row;
     }
     static bool IsCustomPinKind(string kind) {
         if(string.IsNullOrEmpty(kind)) return true;
@@ -123,6 +135,7 @@ namespace StenBrowser {
             if(t.Home!=null) {t.Host.Children.Remove(t.Home);t.Home=null;}
             if(t.IsHome && !t.IsSettings) { BuildHome(t);t.Query.Text=input??"";}
         }
+        torWindow?.RefreshHome();
         UpdateClocks();Dirty();
     }
     void BuildHome(Tab t) {
@@ -130,17 +143,14 @@ namespace StenBrowser {
         int theme=t.Private?2:prefs.Theme;
         bool hasCustom=theme==3 && LoadCustomWallpaper(prefs.CustomWallpaper)!=null;
         if(theme==3 && !hasCustom) theme=0;
-        bool dark=theme==2 || hasCustom || (theme==0 && UI.IsDark);
-        var home=t.Home=new Grid {ClipToBounds=true,Background=Wallpaper(theme,prefs.CustomWallpaper)};
-        int dim=theme==0 && UI.IsDark?Math.Max(34,prefs.WallpaperDim):prefs.WallpaperDim;
-        if((theme==0 || theme==3) && dim>0) {
-            byte a=(byte)Math.Min(210,Math.Round(dim*2.55));
-            var scrim=new Border{Background=new SolidColorBrush(Color.FromArgb(a,18,19,16)),IsHitTestVisible=false};
-            home.Children.Add(scrim);
-        }
+        bool dark=theme==2 || theme>=4 || hasCustom || (theme==0 && (UI.IsDark || prefs.WallpaperDim>=45));
+        var home=t.Home=HomeSurface(theme);
         t.Host.Children.Insert(0,home);
         var stack=new StackPanel {HorizontalAlignment=H.Center,VerticalAlignment=V.Top};
-        var title=Wordmark(dark);stack.Children.Add(title);
+        var title=Wordmark(dark,false,theme>=4 || hasCustom || (theme==0 && dark));
+        bool showTitle=t.Private || prefs.ShowHomeLogo;
+        if(showTitle) stack.Children.Add(title);
+        if(theme==0 || hasCustom)title.Effect=Shadow(18,dark?.24:.10,4);
         if(prefs.ShowGreeting && !t.Private) {
             t.Greeting=TxtCentered(GreetingText(),20,dark?White:AccentInk);
             t.Greeting.FontWeight=FontWeights.SemiBold;
@@ -148,29 +158,10 @@ namespace StenBrowser {
             if(theme==0 || theme==3) t.Greeting.Effect=Shadow(8,.55,2);
             stack.Children.Add(t.Greeting);
         } else t.Greeting=null;
-        var inside=Columns(77,-1,64);
-        var engineContent=Row();
-        engineContent.Children.Add(SiteIcon(Addresses.EngineIcons[prefs.Engine],22));
-        var chev=Ico("down",14,Gray,2.3);chev.Margin=new Thickness(7,0,0,0);engineContent.Children.Add(chev);
-        var engineButton=Place(inside,Btn(engineContent,Loc.T("pick_engine"),null,59,43,15));
-        engineButton.Margin=new Thickness(5,0,0,0);
-        engineButton.Click+=(s,e)=>{
-            var menu=Menu();
-            for(int i=0;i<Addresses.Engines.Length;i++) {
-                int n=i;Option(menu,Addresses.Engines[n],()=>{prefs.Engine=n;RefreshHomes();t.Query.Focus();},prefs.Engine==n?"check":null);
-            }
-            ShowMenu(engineButton,menu);
-        };
-        var query=t.Query=Field(Loc.T("home_search_placeholder"),out var host,17);
-        Place(inside,host,1);
-        Action search=()=>{if(string.IsNullOrWhiteSpace(query.Text)) { query.Focus();return; } Select(t);GoUser(t,query.Text);};
-        query.KeyDown+=(s,e)=>{if(e.Key==Key.Enter){e.Handled=true;search();}};
+        var bar=HomeSearch(prefs.Engine,false,n=>{prefs.Engine=n;RefreshHomes();t.Query.Focus();},
+            text=>{Select(t);GoUser(t,text);},out var query);
+        t.Query=query;
         query.GotKeyboardFocus+=(s,e)=>{if(current!=t)Select(t);};
-        var go=Place(inside,Btn(Ico("right",23,AccentInk,2.15),Loc.T("find_btn"),search,46,46,23,Gold,GoldHot),2);
-        var bar=Box(inside,Surface,34);bar.Height=64;bar.Margin=new Thickness(0,prefs.ShowGreeting&&!t.Private?22:32,0,0);
-        bar.Effect=Shadow(20,UI.IsDark?.38:.15,5);bar.BorderBrush=UI.IsDark?Quiet:Surface;bar.BorderThickness=new Thickness(1.5);
-        query.GotKeyboardFocus+=(s,e)=>{bar.BorderBrush=Gold;};
-        query.LostKeyboardFocus+=(s,e)=>{bar.BorderBrush=UI.IsDark?Quiet:Surface;};
         stack.Children.Add(bar);ConnectSearch(query,bar);
         var shortcuts=new WrapPanel{HorizontalAlignment=H.Center,Margin=new Thickness(0,25,0,0)};
         if(prefs.Shortcuts && !t.Private) {
@@ -190,6 +181,7 @@ namespace StenBrowser {
         t.Time=Txt("",43,theme==1?AccentInk:White,600);clock.Children.Add(t.Time);
         t.Date=Txt("",15,theme==1?AccentInk:White,500);t.Date.Margin=new Thickness(2,-1,0,0);clock.Children.Add(t.Date);
         if(theme==0 || theme==3)clock.Effect=Shadow(8,.65,2);
+        t.Date.Visibility=prefs.ShowDate?Visibility.Visible:Visibility.Collapsed;
         if(prefs.Clock)home.Children.Add(clock);
 
         var bottomRight=Row();bottomRight.HorizontalAlignment=H.Right;bottomRight.VerticalAlignment=V.Bottom;bottomRight.Margin=new Thickness(0,0,30,28);
@@ -224,9 +216,10 @@ namespace StenBrowser {
             if(w<650)sw=Math.Floor(Math.Min(95,stack.Width/perRow));
             shortcuts.Width=sw*perRow;
             foreach(FrameworkElement btn in shortcuts.Children)btn.Width=sw;
-            if(w<480)query.FontSize=UI.FS(14);else query.FontSize=UI.FS(17);
+            query.FontSize=UI.FS(w<480?14:17);
             int rows=(int)Math.Ceiling((double)count/perRow);
             double desired=h*(small?.14:h>900?.23:.20);
+            if(!showTitle)desired+=Math.Min(74,h*.1);
             double top=Math.Max(11,Math.Min(desired,h*.63-(small?136:172)-rows*90));
             if(h>650 && rows<=1)top=desired;
             if(h<600 && rows>1)shortcuts.LayoutTransform=new ScaleTransform(.83,.83);
@@ -235,11 +228,18 @@ namespace StenBrowser {
             clock.Visibility=w>=485 && h>=465?Visibility.Visible:Visibility.Collapsed;
             openFileBtn.Visibility=w>430 && h>420?Visibility.Visible:Visibility.Collapsed;
             bottomRight.Visibility=w>285 && h>420?Visibility.Visible:Visibility.Collapsed;
-            if(w<h*1.18 && theme==0) {home.Background=new ImageBrush(Valley){Stretch=Stretch.UniformToFill};} else home.Background=Wallpaper(theme,prefs.CustomWallpaper);
         }
         home.SizeChanged+=(s,e)=>Resize();UpdateClocks();
         home.MouseDown+=(s,e)=>{if(e.OriginalSource==home) {Select(t);Keyboard.ClearFocus();}};
-        if(t==current) UI.FadeIn(stack,220,10);
+        if(t==current && AnimationsEnabled) {
+            FadeIn(title,250,10);
+            if(t.Greeting!=null) FadeIn(t.Greeting,230,8,30);
+            FadeIn(bar,230,12,48);
+            int index=0;
+            foreach(UIElement pin in shortcuts.Children) FadeIn(pin,215,10,74+18*index++);
+            FadeIn(clock,260,8,90);
+            FadeIn(bottomRight,260,8,105);
+        }
     }
     Button PinButton(Tab t,Link pin,bool dark) {
         bool add=pin==null;
@@ -259,7 +259,7 @@ namespace StenBrowser {
                 Task.Run(async()=>{
                     var fetched=await FaviconCache.GetOrFetchAsync(pinUrl);
                     if(fetched==null) return;
-                    Dispatcher.BeginInvoke(new Action(()=>{
+                    _=Dispatcher.BeginInvoke(new Action(()=>{
                         if(closing || t.Closed) return;
                         var img=new Image{Source=fetched,Width=30,Height=30,Stretch=Stretch.Uniform};
                         RenderOptions.SetBitmapScalingMode(img,BitmapScalingMode.HighQuality);
@@ -268,8 +268,10 @@ namespace StenBrowser {
                 });
             }
         }
-        var text=TxtCentered(label,13.5,dark?White:AccentInk);text.FontWeight=FontWeights.SemiBold;text.Margin=new Thickness(3,8,3,0);sp.Children.Add(text);
-        var btn=Btn(sp,add?Loc.T("add_shortcut"):pin.Url,()=>{if(add)EditPin(null);else { Select(t);Go(t,pin.Url); }},98,96,18,Clear,ColorOf(UI.IsDark?"#33FFFFFF":"#46FFFFFF"));
+        var text=TxtCentered(label,13.5,dark?White:AccentInk);text.FontWeight=FontWeights.SemiBold;text.Margin=new Thickness(3,8,3,0);
+        if(dark)text.Effect=Shadow(6,.48,1);
+        if(prefs.ShowShortcutLabels)sp.Children.Add(text);
+        var btn=Btn(sp,add?Loc.T("add_shortcut"):pin.Url,()=>{if(add)EditPin(null);else { Select(t);Go(t,pin.Url); }},98,prefs.ShowShortcutLabels?96:72,18,Clear,ColorOf(UI.IsDark?"#33FFFFFF":"#46FFFFFF"));
         btn.MouseEnter+=(s,e)=>UI.AnimateY(disc,-5,160);
         btn.MouseLeave+=(s,e)=>UI.AnimateY(disc,0,160);
         if(!add) {

@@ -1,4 +1,4 @@
-# StenBrowser 1.0
+# StenBrowser 2.0.3
 
 Для запуска на Windows x64 откройте StenBrowser.exe. Для работы нужны Microsoft Edge WebView2 Runtime и .NET Framework 4.8. Установка StenBrowser и права администратора не требуются.
 
@@ -6,6 +6,8 @@
 
 | Сочетание | Действие |
 | --- | --- |
+| Ctrl+Space | Перейти к следующему пространству |
+| Ctrl+Alt+T | Открыть окно Tor |
 | Ctrl+T, Ctrl+W | Открыть или закрыть вкладку |
 | Ctrl+Shift+T | Вернуть закрытую вкладку |
 | Ctrl+Shift+S | Показать две вкладки рядом или выйти из разделения |

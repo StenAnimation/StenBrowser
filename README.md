@@ -3,22 +3,21 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/logo-light.svg">
-  <img alt="StenBrowser v2.0.2" src="assets/logo-light.svg" width="560">
+  <img alt="StenBrowser v2.0.3" src="assets/logo-light.svg" width="560">
 </picture>
 
 <br>
 
 **Лёгкий портативный браузер для Windows x64 и Android с фирменным шрифтом Onest**
 
-*Один файл `StenBrowser.exe` для ПК (WebView2 + .NET 4.8) и компактный `StenBrowser.apk` для Android (чистый Android SDK, без сторонних зависимостей).*
+*Один EXE для Windows и APK для Android. Пространства, папки вкладок и отдельное окно Tor.*
 
 <br>
 
-[![Version](https://img.shields.io/badge/version-2.0.2-FFCF36?style=for-the-badge&labelColor=20201D)](https://stenanimation.ru/stenbrowser/StenBrowser.exe)
+[![Version](https://img.shields.io/badge/version-2.0.3-FFCF36?style=for-the-badge&labelColor=20201D)](https://stenanimation.ru/stenbrowser/StenBrowser.exe)
 [![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://stenanimation.ru/stenbrowser/)
 [![Android](https://img.shields.io/badge/Android-7.0%2B%20(API%2024%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#-android-stenbrowserapk)
 [![Engine](https://img.shields.io/badge/Engine-WebView2%20%2F%20WebView-00A4EF?style=for-the-badge)](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
-[![Build](https://github.com/StenAnimation/stenbrowser-private/actions/workflows/build.yml/badge.svg?style=for-the-badge)](https://github.com/StenAnimation/stenbrowser-private/actions/workflows/build.yml)
 [![Languages](https://img.shields.io/badge/UI-RU%20%7C%20EN%20%7C%20UK%20%7C%20KK%20%7C%20DE-4CAF50?style=for-the-badge)](#-возможности)
 
 <br>
@@ -27,7 +26,7 @@
 
 <br>
 
-[⬇️ Скачать StenBrowser.exe](https://stenanimation.ru/stenbrowser/StenBrowser.exe) · [📱 Android APK](#-системные-требования-и-запуск) · [🌐 Сайт](https://stenanimation.ru/) · [🔒 Конфиденциальность](rules.html) · [📄 Соглашение](terms.html) · [✉️ Поддержка](mailto:stenbrowser@stenanimation.ru)
+[⬇️ Скачать StenBrowser.exe](https://stenanimation.ru/stenbrowser/StenBrowser.exe) · [📱 Android APK](#-системные-требования-и-запуск) · [🌐 Сайт](https://stenanimation.ru/) · [🔒 Конфиденциальность](https://stenanimation.ru/stenbrowser/rules.html) · [📄 Соглашение](https://stenanimation.ru/stenbrowser/terms.html) · [✉️ Поддержка](mailto:stenbrowser@stenanimation.ru)
 
 </div>
 
@@ -35,9 +34,19 @@
 
 ## О проекте
 
-**StenBrowser v2.0.2** — полное переосмысление браузера StenBrowser:
+**StenBrowser v2.0.3** — полное переосмысление браузера StenBrowser:
 - **Windows x64**: переход с тяжёлого Electron на нативный **WPF (.NET Framework 4.8) + Microsoft Edge WebView2**. Один исполняемый файл `StenBrowser.exe`, мгновенный запуск, все данные хранятся локально в `%LOCALAPPDATA%\StenBrowser`.
-- **Android 7.0+ (API 24+)**: нативное приложение на чистом **Android SDK + системный WebView** без внешних Gradle-зависимостей, с подписью `v1 + v2 + v3` и интерфейсом в едином стиле с ПК-версией.
+- **Android 7.0+ (API 24+)** использует системный WebView. Для Tor требуется Android 10+ и поддержка прокси в WebView.
+
+### Что нового в 2.0.3
+
+- **«Порядок» в Windows**
+  - **Плашка «Может закроем?»** при ≥ 15 вкладках (порог настраивается 0–50): предлагает убрать дубликаты, спящие и «не сегодня», показывает выгоду в МБ.
+  - **Папки**: вкладки одного домена собираются в папку (с плашки или из контекстного меню вкладки); папка сворачивает вкладки с полосы, обратно — по клику; сохраняется при выходе и возвращается из списка сохранённых папок; браузер запоминает правило «домен → папка».
+  - **Пространства** (кнопка-планета справа в панели, `Ctrl+Space`): отдельное окно «Какое пространство выбрать?» — пространства создаются на ходу (имя, иконка, цвет), у каждого свои вкладки, папки, тема, обои и поисковик. По умолчанию пространств нет. «Дети» включается вручную: белый список сайтов + без рекламы.
+- **На обеих платформах** доступны вкладки Tor для обычных сайтов и адресов .onion. Откройте окно через Ctrl+Alt+T на Windows или через меню на Android. Вкладки окна используют общий сеанс. Tor не гарантирует полной анонимности.
+- **На Android** появились пространства, папки, две страницы рядом, возврат закрытой вкладки и новые обои.
+- **На Windows** значок окна следует за акцентом. Исправлены цвета боковых панелей при запуске и сохранение ярлыков и папок в пространствах.
 
 ### Что нового в v2.0.2
 
@@ -52,7 +61,7 @@
 | Параметр | v1 (Electron) | v2.0.2 (Windows + Android) |
 | --- | --- | --- |
 | Платформы | Только Windows | **Windows 10/11 x64** и **Android 7.0+ (API 24+)** |
-| Поставка и запуск | Установщик `setup.exe` (75,2 МБ) | Один `StenBrowser.exe` и лёгкий `StenBrowser.apk` |
+| Поставка и запуск | Установщик `setup.exe` (75,2 МБ) | Один `StenBrowser.exe` и `StenBrowser.apk` |
 | Движок | Встроенный Chromium / Electron | Системный Edge WebView2 (ПК) / Android WebView |
 | Шрифты | Системные | Встроенный фирменный шрифт **Onest** (офлайн) |
 | Поисковики | Только Google | Google, Яндекс, DuckDuckGo, Bing, Brave + свой шаблон (ПК) |
@@ -85,12 +94,13 @@
 
 ### 🎨 Оформление, локализация и оптимизация
 - **Фирменный шрифт Onest**: статические начертания 400 / 500 / 600 / 700 с полной поддержкой кириллицы и латиницы встроены прямо в приложение (без обращения к внешним серверам). На ПК извлекаются в `Runtime\fonts` с fallback на `Segoe UI`.
-- **Вкладка настроек (`sten://settings`, `Ctrl+,`)**: системная / светлая / тёмная темы, 7 цветовых акцентов, настройка шрифтов и скруглений, фоны «Долина», «Мёд», «Графит» или собственное изображение, часы, приветствие и до 12 ярлыков на стартовой странице.
+- **Вкладка настроек (`sten://settings`, `Ctrl+,`)**: системная / светлая / тёмная темы, 7 цветовых акцентов, настройка шрифтов и скруглений, фоны «Долина», «Сумерки», «Север», «Мёд», «Графит» или собственное изображение, часы, приветствие и до 12 ярлыков на стартовой странице.
 - **5 языков интерфейса**: моментальное переключение без перезапуска — Русский, English, Українська, Қазақша, Deutsch.
 - **Оптимизация и сон вкладок (ПК)**: ленивое восстановление сессии, автоусыпление неактивных вкладок, очистка ОЗУ и управление аппаратным ускорением.
 - **Автообновление (ПК)**: при запуске браузер сверяет текущую версию с `https://stenanimation.ru/stenbrowser/version.txt` и, если версия отличается, показывает сверху ненавязчивое уведомление с кнопкой **«Обновить сейчас»** (проверка целостности PE-заголовка, прогресс-бар, автоматическая замена и перезапуск). Также доступна ручная проверка в разделе «О браузере».
 
 ### 🔒 Приватность и безопасность
+- **Окно Tor на Windows** открывается по `Ctrl+Alt+T`. Tor и lyrebird встроены в StenBrowser.exe. Если список мостов пуст, браузер по умолчанию использует активные мосты obfs4 из локальной установки Tor Browser. Это можно отключить в разделе «Настройки → Tor». Здесь же можно выбрать отдельные обои и поисковик, управлять автоподключением, JavaScript, всплывающими окнами и скачиванием файлов. Страницы открываются после подключения. [Tor не гарантирует анонимность](https://support.torproject.org/tor-browser/security/using-tb-safely/). У StenBrowser нет всех защит официального Tor Browser.
 - **Приватные вкладки (`Ctrl+Shift+N` на ПК / через меню на Android)**: отдельный приватный режим, тёмная тема, без записи в историю, загрузки, сеанс и отмену закрытия; онлайн-подсказки и внешние запросы за favicon в них отключены.
 - **Жёсткая изоляция WebView2 (ПК)**: отключены `WebMessage` и `HostObjects`, блокируется схема `javascript:`, локальные файлы открываются только по явному действию пользователя.
 - **Без телеметрии и облаков**: все настройки, закладки, плагины и кэш хранятся исключительно локально на устройстве.
@@ -99,7 +109,7 @@
 
 ## 📱 Android (`StenBrowser.apk`)
 
-Мобильная версия построена на чистом **Android SDK** без сторонних библиотек (минимум **Android 7.0 / API 24**, сборка с `compileSdk 34`, подпись **v1 + v2 + v3**).
+Приложение использует Android System WebView, AndroidX WebKit, Tor Android и IPtProxy. Публичные мосты obfs4 взяты из [списка Orbot](https://github.com/guardianproject/orbot-android/blob/master/app/src/main/assets/builtin-bridges.json).
 
 - **Интерфейс в стиле ПК-версии**: верхняя полоса вкладок (`S`-меню, вкладки с `×`, `+`), овальная адресная строка (можно перенести вниз в настройках), адаптивные правые кнопки на планшетах и широких экранах (`>= 680dp`).
 - **Стартовая страница**: портретная сетка ярлыков **3×2** с векторными логотипами, часы, выбор обоев (**Долина**, **Жёлтый градиент** с тёмным текстом, **Тёмный градиент** или **своё изображение из галереи**), настройка затемнения (`0 / 20 / 34 / 50 / 65%`).
@@ -147,7 +157,7 @@
 - **ОС**: Android 7.0 или новее (API 24+)
 - **Среда выполнения**: системный Android System WebView
 
-1. Скачайте `StenBrowser.apk` из артефакта `StenBrowser-android` в [GitHub Actions](https://github.com/StenAnimation/stenbrowser-private/actions/workflows/build.yml) или из раздела GitHub Releases.
+1. Скачайте StenBrowser.apk из [релизов](https://github.com/StenAnimation/StenBrowser/releases).
 2. Разрешите установку из неизвестных источников при первом запуске и установите APK.
 
 ---
@@ -173,7 +183,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\src\build.ps1 -Test
 
 ### Android (`StenBrowser.apk`)
 
-Понадобятся **JDK 17**, **Gradle 8.7** и **Android SDK (API 34)**:
+Для сборки используются **JDK 25**, **Gradle 9.5.0** и **Android SDK Platform 37.2**. Укажите путь к SDK в переменной ANDROID_HOME.
 
 ```bash
 cd android
@@ -181,13 +191,7 @@ gradle --no-daemon assembleRelease
 # Готовый APK: android/app/build/outputs/apk/release/app-release.apk
 ```
 
-### CI / GitHub Actions
-
-Workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) автоматически собирает обе платформы:
-- `Windows (StenBrowser.exe)` (`windows-latest`) → артефакт `StenBrowser-windows-x64`
-- `Android (StenBrowser.apk)` (`ubuntu-latest`, проверка `zipalign` / `apksigner` / `aapt2`) → артефакт `StenBrowser-android`
-
-При пуше тега `v*` оба файла автоматически прикрепляются к GitHub Release.
+Для локальной сборки конфигурация compat использует ~/.android/debug.keystore. Для публикации используйте постоянный ключ подписи приложения.
 
 ---
 
@@ -204,6 +208,10 @@ stenbrowser/
 │   ├── App.cs                  # Точка входа, версия, FaviconCache, локализация (5 языков), шрифты
 │   ├── Design.cs               # Темы, акценты, SVG-иконки, шрифт Onest, анимации, Bitmap
 │   ├── Start.cs                # Стартовая страница, часы, ярлыки с кэшированными favicon
+│   ├── HomeDesign.cs
+│   ├── TorWindow.cs
+│   ├── tor-runtime.zip
+│   ├── WebView2Gate.cs
 │   ├── Browser.cs              # Окно, вкладки, DevToolsHost (SetParent), загрузчик, автообновление
 │   ├── Library.cs              # Боковые панели, настройки, плагины, переводчик, «О браузере»
 │   ├── Suggestions.cs          # Локальные и живые онлайн-подсказки
@@ -214,26 +222,23 @@ stenbrowser/
 │   ├── build.gradle            # Конфигурация Gradle проекта
 │   ├── settings.gradle
 │   └── app/
-│       ├── build.gradle        # minSdk 24, targetSdk 34, versionCode 206, v1+v2+v3 signing
+│       ├── build.gradle        # minSdk 24, targetSdk 34, versionCode 207
 │       └── src/main/
 │           ├── AndroidManifest.xml
 │           ├── assets/
 │           │   ├── fonts/      # Встроенный шрифт Onest (Regular/Medium/SemiBold/Bold)
+│           │   ├── bridges-obfs4.txt
 │           │   └── valley.jpg  # Обои «Долина» для стартовой страницы
 │           ├── java/ru/stenanimation/stenbrowser/
 │           │   ├── AppData.java      # Настройки, поисковики, локализация, suggestUrl(), AdBlock
 │           │   ├── UiKit.java        # Загрузка шрифта Onest, цвета, dp/drawables
 │           │   ├── StartPage.java    # Стартовая страница (3×2, часы, обои, @font-face Onest)
+│           │   ├── TorActivity.java
 │           │   └── MainActivity.java # Вкладки, анимации, подсказки, обои, меню, настройки
 │           └── res/            # Адаптивные и растровые иконки (mdpi–xxxhdpi), стили, строки
 ├── test/
 │   └── Tests.cs                # Встроенный QA-набор (флаг -Test)
-├── .github/workflows/
-│   └── build.yml               # CI-сборка Windows StenBrowser.exe и Android StenBrowser.apk
-├── landing-page.html           # Промо-страница StenBrowser v2.0
-├── promo-video.html            # Генератор промо-видео (офлайн-экспорт WebM)
-├── rules.html                  # Политика конфиденциальности
-├── terms.html                  # Пользовательское соглашение
+├── .gitignore
 ├── README.md                   # Документация (RU)
 └── README.en.md                # Документация (EN)
 ```
@@ -244,7 +249,7 @@ stenbrowser/
 
 - **Официальная страница**: [stenanimation.ru/stenbrowser](https://stenanimation.ru/stenbrowser/)
 - **Прямое скачивание (Windows)**: [StenBrowser.exe](https://stenanimation.ru/stenbrowser/StenBrowser.exe)
-- **Документы**: [Политика конфиденциальности](rules.html) · [Пользовательское соглашение](terms.html)
+- **Документы**: [Политика конфиденциальности](https://stenanimation.ru/stenbrowser/rules.html) · [Пользовательское соглашение](https://stenanimation.ru/stenbrowser/terms.html)
 - **Поддержка по почте**: [stenbrowser@stenanimation.ru](mailto:stenbrowser@stenanimation.ru) (14:00–21:00)
 
 <div align="center">

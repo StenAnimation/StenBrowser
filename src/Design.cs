@@ -19,7 +19,8 @@ using V=System.Windows.VerticalAlignment;
 namespace StenBrowser {
  static class UI {
     public static SolidColorBrush ColorOf(string value) {
-        var b=(SolidColorBrush)new BrushConverter().ConvertFromString(value); b.Freeze(); return b;
+        try { var b=(SolidColorBrush)new BrushConverter().ConvertFromString(value); b.Freeze(); return b; }
+        catch { var fallback=new SolidColorBrush(Colors.SlateGray); fallback.Freeze(); return fallback; }
     }
     public static readonly Brush Clear=Brushes.Transparent, White=Brushes.White;
 
@@ -89,17 +90,18 @@ namespace StenBrowser {
 
     public static readonly IEasingFunction EaseOut = new CubicEase { EasingMode = EasingMode.EaseOut };
 
-    public static void FadeIn(UIElement el,double ms=180,double yOffset=0) {
+    public static void FadeIn(UIElement el,double ms=180,double yOffset=0,double delayMs=0) {
         if(el==null) return;
-        if(!AnimationsEnabled) { el.Opacity=1; if(yOffset!=0) el.RenderTransform=null; return; }
         el.BeginAnimation(UIElement.OpacityProperty,null);
+        if(!AnimationsEnabled) { el.Opacity=1; if(yOffset!=0) el.RenderTransform=null; return; }
+        var delay=TimeSpan.FromMilliseconds(delayMs);
         el.Opacity=0.0;
-        var anim=new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(ms)){EasingFunction=EaseOut};
+        var anim=new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(ms)){BeginTime=delay,EasingFunction=EaseOut};
         el.BeginAnimation(UIElement.OpacityProperty,anim);
         if(yOffset!=0) {
             var tt=new TranslateTransform(0,yOffset);
             el.RenderTransform=tt;
-            var yAnim=new DoubleAnimation(yOffset,0,TimeSpan.FromMilliseconds(ms+30)){EasingFunction=EaseOut};
+            var yAnim=new DoubleAnimation(yOffset,0,TimeSpan.FromMilliseconds(ms+30)){BeginTime=delay,EasingFunction=EaseOut};
             tt.BeginAnimation(TranslateTransform.YProperty,yAnim);
         }
     }
@@ -174,7 +176,11 @@ namespace StenBrowser {
         ["pause"]="M7 4H10V20H7Z M14 4H17V20H14Z",
         ["terminal"]="M4 6L10 12 4 18 M12 18H20",
         ["network"]="M12 3A9 9 0 1 0 12 21A9 9 0 1 0 12 3 M3.5 9.5H20.5 M3.5 14.5H20.5 M12 3C9.5 7 9.5 17 12 21 M12 3C14.5 7 14.5 17 12 21",
-        ["database"]="M4 6A8 3 0 1 0 20 6A8 3 0 1 0 4 6 M4 6V12A8 3 0 0 0 20 12V6 M4 12V18A8 3 0 0 0 20 18V12"
+        ["database"]="M4 6A8 3 0 1 0 20 6A8 3 0 1 0 4 6 M4 6V12A8 3 0 0 0 20 12V6 M4 12V18A8 3 0 0 0 20 18V12",
+        ["chevron_down"]="M6 9.5L12 15.5 18 9.5",
+        ["chevron_up"]="M6 14.5L12 8.5 18 14.5",
+        ["onion"]="M12 3.4c.6 0 1 .5 1.1 1.2 3.2.7 5.4 3.6 5.4 7 0 4.1-3 7.3-6.5 7.3S5.5 15.7 5.5 11.6c0-3.4 2.2-6.3 5.4-7 .1-.7.5-1.2 1.1-1.2Z M12 11.2c-2 1.2-3 2.8-3 4.6 0 2.4 1.3 3.7 3 3.7s3-1.3 3-3.7c0-1.8-1-3.4-3-4.6Z M12 3.4V1.6",
+        ["planet"]="M12 6.4A5.6 5.6 0 1 0 12 17.6A5.6 5.6 0 1 0 12 6.4 M2.4 15.7C6.6 19.1 17.4 10.9 21.6 8.3 M3.5 9.2C7.7 6 16.2 13.9 20.5 15.3"
     };
 
     public static bool SystemPrefersDark() {
@@ -465,6 +471,23 @@ namespace StenBrowser {
     }
     public static Viewbox Ico(string id,double size=19,Brush color=null,double stroke=1.85) => Vector(Shapes[id],size,color??Ink,stroke);
     static readonly string Mark=Boot.Text("mark");
+    static readonly Dictionary<Color,BitmapSource> windowIcons=new Dictionary<Color,BitmapSource>();
+    public static BitmapSource AccentIcon() {
+        if(windowIcons.TryGetValue(GoldColor,out var cached))return cached;
+        var visual=new DrawingVisual();
+        using(var dc=visual.RenderOpen()) {
+            dc.DrawRoundedRectangle(Gold,null,new Rect(0,0,64,64),16,16);
+            dc.PushTransform(new MatrixTransform(.77,0,0,.77,7.36,7.36));
+            dc.DrawGeometry(AccentInk,null,Geometry.Parse(Mark));
+            dc.Pop();
+        }
+        var bitmap=new RenderTargetBitmap(64,64,96,96,PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        bitmap.Freeze();
+        windowIcons[GoldColor]=bitmap;
+        return bitmap;
+    }
+
     public static FrameworkElement Brand(double size,bool tile=true,bool invert=false) {
         var e=Vector(Mark,tile?size*.77:size,invert?Gold:(tile?AccentInk:BarInk),0,64);
         if (!tile) return e;

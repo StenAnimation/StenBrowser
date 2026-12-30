@@ -20,12 +20,12 @@ using Microsoft.Web.WebView2.Core;
 [assembly:AssemblyTitle("StenBrowser")]
 [assembly:AssemblyProduct("StenBrowser")]
 [assembly:AssemblyDescription("Браузер StenBrowser")]
-[assembly:AssemblyVersion("2.0.2.0")]
-[assembly:AssemblyFileVersion("2.0.2.0")]
+[assembly:AssemblyVersion("2.0.3.0")]
+[assembly:AssemblyFileVersion("2.0.3.0")]
 
 namespace StenBrowser {
  static class Boot {
-    public const string CurrentVersion = "2.0.2";
+    public const string CurrentVersion = "2.0.3";
     public static string FontsDir { get; private set; } = "";
     public const string UpdateVersionUrl = "https://stenanimation.ru/stenbrowser/version.txt";
     public const string UpdateExeUrl = "https://stenanimation.ru/stenbrowser/StenBrowser.exe";
@@ -86,8 +86,18 @@ namespace StenBrowser {
         CoreWebView2Environment.SetLoaderDllFolderPath(loader);
         CultureInfo.CurrentUICulture=CultureInfo.GetCultureInfo("ru-RU");
         var app=new Application();
-        app.ShutdownMode=ShutdownMode.OnLastWindowClose;
+        app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
         ToolTipService.ShowDurationProperty.OverrideMetadata(typeof(FrameworkElement),new FrameworkPropertyMetadata(8000));
+        if(!WebView2Gate.IsInstalled(out _, out bool wvBroken)) {
+            if(!WebView2Gate.ShowSetupDialog(wvBroken)) {
+                app.Shutdown();
+                return;
+            }
+        }
+        app.ShutdownMode=ShutdownMode.OnLastWindowClose;
+#if QA
+        if(StartupArgs.Contains("--dark-start"))new Preferences{AppTheme=1,AccentIndex=3}.Save();
+#endif
         var first=new Browser(null,StartupArgs);
         app.Run(first);
     }
@@ -344,6 +354,43 @@ namespace StenBrowser {
             ["set_not_found"]="No settings found:",
             ["tabs_and_windows"]="Tabs & Windows",
             ["system_downloads"]="System Downloads folder",
+            ["set_show_logo"]="Show the StenBrowser logo",
+            ["set_show_date"]="Show date below clock",
+            ["set_shortcut_labels"]="Show shortcut names",
+            ["set_home_motion"]="Animate the sky",
+            ["wall_valley"]="Valley",
+            ["wall_honey"]="Honey",
+            ["wall_graphite"]="Graphite",
+            ["wall_custom"]="Custom",
+            ["wall_dusk"]="Twilight",
+            ["wall_north"]="North",
+            ["wall_same"]="Same as home",
+            ["tor_anonymity"]="Full anonymity",
+            ["tor_connect"]="Connect",
+            ["tor_configure"]="Tor settings",
+            ["tor_missing"]="tor.exe not found",
+            ["tor_failed"]="Connection failed",
+            ["tor_connect_first"]="Connect to Tor to browse",
+            ["tor_local_bridges"]="Use active obfs4 bridges from local Tor Browser when the list is empty",
+            ["tor_auto"]="Connect when opening the Tor window",
+            ["tor_downloads"]="Block file downloads",
+            ["tor_blocked"]="Download blocked",
+            ["tor_title"]="Tor",["tor_desc"]="The Tor window uses a separate private profile. Search suggestions and regular history are disabled.",
+            ["tor_disclaimer"]="StenBrowser lacks Tor Browser’s fingerprinting defenses. Sites may recognize your device.",
+            ["tor_path"]="Path to tor.exe",["tor_path_hint"]="Leave blank to use the built-in Tor client.",
+            ["tor_browse"]="Pick tor.exe…",["tor_detect"]="Check",
+            ["tor_found"]="tor.exe found: {0}",["tor_not_found"]="tor.exe not found. Clear the path to use built-in Tor.",
+            ["tor_lyrebird"]="The bridge list uses obfs4 bridges — install lyrebird.exe next to tor.exe (bundled in Tor Expert Bundle) or remove the obfs4 bridges.",
+            ["tor_bridge_type"]="snowflake and meek bridges need their own helper programs, which are not bundled — please use obfs4 or plain bridges instead.",
+            ["tor_bridges"]="Bridges, one per line (optional)",
+            ["tor_bridges_hint"]="Tor blocked by your ISP? Paste bridges from bridges.torproject.org. obfs4 bridges need lyrebird.exe next to tor.exe (from the Expert Bundle). Example: obfs4 192.0.2.1:443 6Ed8… cert=AbCd123… iat-mode=0",
+            ["tor_open"]="Open Tor window",["tor_window_title"]="Tor",
+            ["tor_status_idle"]="Ready to start",["tor_status_starting"]="Starting Tor…",
+            ["tor_status_connecting"]="Connecting to Tor… {0}%",["tor_status_ready"]="Tor is connected",
+            ["tor_status_error"]="Tor failed to start: {0}",["tor_exited"]="Tor exited (code {0})",
+            ["tor_new_identity"]="New identity",["tor_identity_done"]="New circuit requested",["tor_identity_fail"]="Could not switch identity",
+            ["tor_home_title"]="StenBrowser Tor",["tor_home_sub"]="Tor cannot guarantee anonymity. Signing in can identify you.",
+            ["tor_go"]="Go",["tor_search"]="Search via DuckDuckGo .onion",["tor_search_hint"]="Search, enter a URL or .onion address",
         },
         ["uk"]=new Dictionary<string,string> {
             ["new_tab"]="Нова вкладка",["private_tab"]="Приватна вкладка",["settings"]="Налаштування",
@@ -543,6 +590,43 @@ namespace StenBrowser {
             ["set_not_found"]="Не знайдено:",
             ["tabs_and_windows"]="Вкладки і вікна",
             ["system_downloads"]="Системна папка «Завантаження»",
+            ["set_show_logo"]="Показувати логотип StenBrowser",
+            ["set_show_date"]="Показувати дату під годинником",
+            ["set_shortcut_labels"]="Показувати назви ярликів",
+            ["set_home_motion"]="Анімація неба",
+            ["wall_valley"]="Долина",
+            ["wall_honey"]="Мед",
+            ["wall_graphite"]="Графіт",
+            ["wall_custom"]="Власний фон",
+            ["wall_dusk"]="Сутінки",
+            ["wall_north"]="Північ",
+            ["wall_same"]="Як на головній",
+            ["tor_anonymity"]="Повна анонімність",
+            ["tor_connect"]="Підключитися",
+            ["tor_configure"]="Налаштування Tor",
+            ["tor_missing"]="tor.exe не знайдено",
+            ["tor_failed"]="Не вдалося підключитися",
+            ["tor_connect_first"]="Спочатку підключіться до Tor",
+            ["tor_local_bridges"]="Брати активні мости obfs4 з Tor Browser, якщо список порожній",
+            ["tor_auto"]="Підключатися під час відкриття вікна Tor",
+            ["tor_downloads"]="Блокувати завантаження файлів",
+            ["tor_blocked"]="Завантаження заблоковано",
+            ["tor_title"]="Tor",["tor_desc"]="Вікно Tor має окремий приватний профіль. Підказки пошуку й звичайну історію вимкнено.",
+            ["tor_disclaimer"]="StenBrowser не має захисту Tor Browser від цифрових відбитків. Сайти можуть упізнати ваш пристрій.",
+            ["tor_path"]="Шлях до tor.exe",["tor_path_hint"]="Залиште поле порожнім, щоб використовувати вбудований Tor.",
+            ["tor_browse"]="Вибрати tor.exe…",["tor_detect"]="Перевірити",
+            ["tor_found"]="tor.exe знайдено: {0}",["tor_not_found"]="tor.exe не знайдено. Очистьте поле для вбудованого Tor.",
+            ["tor_lyrebird"]="Указані obfs4-мости, потрібен lyrebird.exe поруч із tor.exe (є в Tor Expert Bundle). Завантажте його або приберіть obfs4-мости.",
+            ["tor_bridge_type"]="Мости snowflake та meek потребують власних програм-помічників, яких тут немає — будь ласка, використовуйте мости obfs4 або звичайні.",
+            ["tor_bridges"]="Мости, по одному в рядку (необов'язково)",
+            ["tor_bridges_hint"]="Провайдер ріже Tor? Вставте мости з bridges.torproject.org. Для obfs4 потрібен lyrebird.exe поруч із tor.exe (з Expert Bundle). Приклад: obfs4 192.0.2.1:443 6Ed8… cert=AbCd123… iat-mode=0",
+            ["tor_open"]="Відкрити Tor-вікно",["tor_window_title"]="Tor",
+            ["tor_status_idle"]="Готово до запуску",["tor_status_starting"]="Запускаємо Tor…",
+            ["tor_status_connecting"]="Підключаємося до Tor… {0}%",["tor_status_ready"]="Tor підключено",
+            ["tor_status_error"]="Tor не запустився: {0}",["tor_exited"]="Tor завершив роботу (код {0})",
+            ["tor_new_identity"]="Нова особистість",["tor_identity_done"]="Новий ланцюг запитано",["tor_identity_fail"]="Не вдалося змінити особистість",
+            ["tor_home_title"]="StenBrowser Tor",["tor_home_sub"]="Tor не гарантує анонімності. Вхід в акаунт може розкрити вашу особу.",
+            ["tor_go"]="Перейти",["tor_search"]="Шукати через DuckDuckGo .onion",["tor_search_hint"]="Пошук, адреса сайту або .onion",
         },
         ["kk"]=new Dictionary<string,string> {
             ["new_tab"]="Жаңа қойынды",["private_tab"]="Жеке қойынды",["settings"]="Баптаулар",
@@ -742,6 +826,43 @@ namespace StenBrowser {
             ["set_not_found"]="Табылмады:",
             ["tabs_and_windows"]="Қойындылар мен терезелер",
             ["system_downloads"]="Жүйелік «Жүктемелер»",
+            ["set_show_logo"]="StenBrowser логотипін көрсету",
+            ["set_show_date"]="Сағат астында күнді көрсету",
+            ["set_shortcut_labels"]="Таңбаша атауларын көрсету",
+            ["set_home_motion"]="Аспан анимациясы",
+            ["wall_valley"]="Алқап",
+            ["wall_honey"]="Бал",
+            ["wall_graphite"]="Графит",
+            ["wall_custom"]="Өз фоным",
+            ["wall_dusk"]="Ымырт",
+            ["wall_north"]="Солтүстік",
+            ["wall_same"]="Басты беттегідей",
+            ["tor_anonymity"]="Толық анонимдік",
+            ["tor_connect"]="Қосылу",
+            ["tor_configure"]="Tor баптаулары",
+            ["tor_missing"]="tor.exe табылмады",
+            ["tor_failed"]="Қосылу мүмкін болмады",
+            ["tor_connect_first"]="Алдымен Tor желісіне қосылыңыз",
+            ["tor_local_bridges"]="Тізім бос болса, Tor Browser ішіндегі obfs4 көпірлерін пайдалану",
+            ["tor_auto"]="Tor терезесін ашқанда қосылу",
+            ["tor_downloads"]="Файл жүктеуді бұғаттау",
+            ["tor_blocked"]="Жүктеу бұғатталды",
+            ["tor_title"]="Tor",["tor_desc"]="Tor терезесі бөлек жеке профильді қолданады. Іздеу ұсыныстары мен жалпы тарих өшірілген.",
+            ["tor_disclaimer"]="StenBrowser браузерінде Tor Browser сияқты цифрлық ізден қорғау жоқ. Сайттар құрылғыңызды тани алады.",
+            ["tor_path"]="tor.exe жолы",["tor_path_hint"]="Кірістірілген Tor үшін өрісті бос қалдырыңыз.",
+            ["tor_browse"]="tor.exe таңдау…",["tor_detect"]="Тексеру",
+            ["tor_found"]="tor.exe табылды: {0}",["tor_not_found"]="tor.exe табылмады. Кірістірілген Tor үшін өрісті тазалаңыз.",
+            ["tor_lyrebird"]="obfs4 көпірлері көрсетілген, tor.exe жанында lyrebird.exe қажет (Tor Expert Bundle-да бар). Оны жүктеп алыңыз немесе obfs4 көпірлерін алып тастаңыз.",
+            ["tor_bridge_type"]="snowflake және meek көпірлері арнайы көмекші бағдарламаларды қажет етеді, олар мұнда жоқ — obfs4 немесе қарапайым көпірлерді пайдаланыңыз.",
+            ["tor_bridges"]="Көпірлер, әр жолда біреуден (міндетті емес)",
+            ["tor_bridges_hint"]="Провайдер Tor-ды кеседі ме? bridges.torproject.org сайтынан көпірлерді енгізіңіз. obfs4 үшін tor.exe жанында lyrebird.exe болуы керек (Expert Bundle-дан). Мысал: obfs4 192.0.2.1:443 6Ed8… cert=AbCd123… iat-mode=0",
+            ["tor_open"]="Tor терезесін ашу",["tor_window_title"]="Tor",
+            ["tor_status_idle"]="Іске қосуға дайын",["tor_status_starting"]="Tor іске қосылуда…",
+            ["tor_status_connecting"]="Tor-ға қосылуда… {0}%",["tor_status_ready"]="Tor қосылды",
+            ["tor_status_error"]="Tor іске қосылмады: {0}",["tor_exited"]="Tor жұмысын аяқтады (код {0})",
+            ["tor_new_identity"]="Жаңа тұлға",["tor_identity_done"]="Жаңа тізбек сұралды",["tor_identity_fail"]="Тұлғаны өзгерту мүмкін болмады",
+            ["tor_home_title"]="StenBrowser Tor",["tor_home_sub"]="Tor анонимдікке кепілдік бермейді. Аккаунтқа кірсеңіз, сайт сізді тани алады.",
+            ["tor_go"]="Өту",["tor_search"]="DuckDuckGo .onion арқылы іздеу",["tor_search_hint"]="Іздеу, сайт мекенжайы немесе .onion",
         },
         ["de"]=new Dictionary<string,string> {
             ["new_tab"]="Neuer Tab",["private_tab"]="Privater Tab",["settings"]="Einstellungen",
@@ -941,6 +1062,43 @@ namespace StenBrowser {
             ["set_not_found"]="Nichts gefunden:",
             ["tabs_and_windows"]="Tabs & Fenster",
             ["system_downloads"]="System-Ordner «Downloads»",
+            ["set_show_logo"]="StenBrowser-Logo anzeigen",
+            ["set_show_date"]="Datum unter der Uhr anzeigen",
+            ["set_shortcut_labels"]="Namen der Verknüpfungen anzeigen",
+            ["set_home_motion"]="Himmel animieren",
+            ["wall_valley"]="Tal",
+            ["wall_honey"]="Honig",
+            ["wall_graphite"]="Graphit",
+            ["wall_custom"]="Eigenes Bild",
+            ["wall_dusk"]="Dämmerung",
+            ["wall_north"]="Nordlicht",
+            ["wall_same"]="Wie die Startseite",
+            ["tor_anonymity"]="Vollständige Anonymität",
+            ["tor_connect"]="Verbinden",
+            ["tor_configure"]="Tor-Einstellungen",
+            ["tor_missing"]="tor.exe nicht gefunden",
+            ["tor_failed"]="Verbindung fehlgeschlagen",
+            ["tor_connect_first"]="Zuerst mit Tor verbinden",
+            ["tor_local_bridges"]="Bei leerer Liste aktive obfs4-Brücken aus Tor Browser verwenden",
+            ["tor_auto"]="Beim Öffnen des Tor-Fensters verbinden",
+            ["tor_downloads"]="Dateidownloads blockieren",
+            ["tor_blocked"]="Download blockiert",
+            ["tor_title"]="Tor",["tor_desc"]="Das Tor-Fenster nutzt ein eigenes privates Profil ohne Suchvorschläge oder normalen Verlauf.",
+            ["tor_disclaimer"]="StenBrowser bietet keinen Fingerprinting-Schutz wie Tor Browser. Websites können dein Gerät erkennen.",
+            ["tor_path"]="Pfad zu tor.exe",["tor_path_hint"]="Leer lassen, um den integrierten Tor-Client zu verwenden.",
+            ["tor_browse"]="tor.exe auswählen…",["tor_detect"]="Prüfen",
+            ["tor_found"]="tor.exe gefunden: {0}",["tor_not_found"]="tor.exe nicht gefunden. Für den integrierten Tor-Client das Feld leeren.",
+            ["tor_lyrebird"]="Die Bridge-Liste nutzt obfs4-Bridges — legen Sie lyrebird.exe neben tor.exe (im Tor Expert Bundle enthalten) oder entfernen Sie die obfs4-Bridges.",
+            ["tor_bridge_type"]="snowflake- und meek-Bridges brauchen eigene Hilfsprogramme, die hier nicht enthalten sind — bitte verwenden Sie obfs4- oder Standard-Bridges.",
+            ["tor_bridges"]="Bridges, eine pro Zeile (optional)",
+            ["tor_bridges_hint"]="Der Provider blockiert Tor? Fügen Sie Bridges von bridges.torproject.org ein. obfs4-Bridges brauchen lyrebird.exe neben tor.exe (aus dem Expert Bundle). Beispiel: obfs4 192.0.2.1:443 6Ed8… cert=AbCd123… iat-mode=0",
+            ["tor_open"]="Tor-Fenster öffnen",["tor_window_title"]="Tor",
+            ["tor_status_idle"]="Bereit zum Start",["tor_status_starting"]="Tor wird gestartet…",
+            ["tor_status_connecting"]="Verbindung zu Tor… {0}%",["tor_status_ready"]="Tor ist verbunden",
+            ["tor_status_error"]="Tor konnte nicht starten: {0}",["tor_exited"]="Tor beendet (Code {0})",
+            ["tor_new_identity"]="Neue Identität",["tor_identity_done"]="Neue Verbindung angefordert",["tor_identity_fail"]="Identität konnte nicht gewechselt werden",
+            ["tor_home_title"]="StenBrowser Tor",["tor_home_sub"]="Tor garantiert keine Anonymität. Eine Anmeldung kann dich identifizieren.",
+            ["tor_go"]="Los",["tor_search"]="DuckDuckGo .onion durchsuchen",["tor_search_hint"]="Suche, Webadresse oder .onion",
         },
     };
     static readonly Dictionary<string,string> Ru = new Dictionary<string,string> {
@@ -1141,16 +1299,180 @@ namespace StenBrowser {
             ["set_not_found"]="Настроек не найдено:",
             ["tabs_and_windows"]="Вкладки и окна",
             ["system_downloads"]="Системная папка «Загрузки»",
+            ["set_show_logo"]="Показывать логотип StenBrowser",
+            ["set_show_date"]="Показывать дату под часами",
+            ["set_shortcut_labels"]="Показывать названия ярлыков",
+            ["set_home_motion"]="Анимировать небо",
+            ["wall_valley"]="Долина",
+            ["wall_honey"]="Мёд",
+            ["wall_graphite"]="Графит",
+            ["wall_custom"]="Свой фон",
+            ["wall_dusk"]="Сумерки",
+            ["wall_north"]="Север",
+            ["wall_same"]="Как на главной",
+            ["tor_anonymity"]="Полная анонимность",
+            ["tor_connect"]="Подключиться",
+            ["tor_configure"]="Настройки Tor",
+            ["tor_missing"]="Файл tor.exe не найден",
+            ["tor_failed"]="Не удалось подключиться",
+            ["tor_connect_first"]="Сначала подключитесь к Tor",
+            ["tor_local_bridges"]="Брать активные мосты obfs4 из установленного Tor Browser, если список пуст",
+            ["tor_auto"]="Подключаться при открытии окна Tor",
+            ["tor_downloads"]="Блокировать скачивание файлов",
+            ["tor_blocked"]="Скачивание заблокировано",
+            ["tor_title"]="Tor",["tor_desc"]="В окне Tor используется отдельный приватный профиль. Поисковые подсказки и общая история отключены.",
+            ["tor_disclaimer"]="В StenBrowser нет защиты от цифровых отпечатков на уровне Tor Browser. Сайты могут узнать ваше устройство.",
+            ["tor_path"]="Путь к tor.exe",["tor_path_hint"]="Оставьте поле пустым, чтобы использовать встроенный Tor.",
+            ["tor_browse"]="Выбрать tor.exe…",["tor_detect"]="Проверить",
+            ["tor_found"]="tor.exe найден: {0}",["tor_not_found"]="Файл tor.exe не найден. Очистите поле пути, чтобы использовать встроенный Tor.",
+            ["tor_lyrebird"]="Указаны obfs4-мосты, нужен lyrebird.exe рядом с tor.exe (есть в Tor Expert Bundle). Скачайте его или уберите obfs4-мосты.",
+            ["tor_bridge_type"]="Мосты snowflake и meek требуют собственных программ-помощников, которых здесь нет — пожалуйста, используйте мосты obfs4 или обычные.",
+            ["tor_bridges"]="Мосты, по одному в строке (необязательно)",
+            ["tor_bridges_hint"]="Провайдер режет Tor? Вставьте мосты с bridges.torproject.org. Для obfs4 нужен lyrebird.exe рядом с tor.exe (из Expert Bundle). Пример: obfs4 192.0.2.1:443 6Ed8… cert=AbCd123… iat-mode=0",
+            ["tor_open"]="Открыть Tor-окно",["tor_window_title"]="Tor",
+            ["tor_status_idle"]="Готов к запуску",["tor_status_starting"]="Запускаем Tor…",
+            ["tor_status_connecting"]="Подключаемся к Tor… {0}%",["tor_status_ready"]="Tor подключён",
+            ["tor_status_error"]="Tor не запустился: {0}",["tor_exited"]="Tor завершил работу (код {0})",
+            ["tor_new_identity"]="Новая личность",["tor_identity_done"]="Запрошена новая цепочка Tor",["tor_identity_fail"]="Не удалось сменить личность",
+            ["tor_home_title"]="StenBrowser Tor",["tor_home_sub"]="Tor не гарантирует анонимность. При входе в аккаунт сайт узнает вас.",
+            ["tor_go"]="Перейти",["tor_search"]="Искать через DuckDuckGo .onion",["tor_search_hint"]="Поиск, адрес сайта или .onion",
+    };
+    static readonly Dictionary<string,Dictionary<string,string>> OrderDict=new Dictionary<string,Dictionary<string,string>> {
+        ["ru"]=new Dictionary<string,string> {
+            ["order_title"]="Порядок",["order_spaces"]="Пространства",["order_planet_tip"]="Пространства",
+            ["order_modal_title"]="Какое пространство выбрать?",
+            ["order_modal_sub"]="У каждого — своя тема, акцент, обои, поисковик и набор вкладок.",
+            ["order_space_current"]="сейчас",["order_space_new"]="Новое пространство",["order_space_create"]="Создать пространство",
+            ["order_clean_banner"]="Может закроем?",["order_dupes"]="дубликаты",["order_sleep"]="спящие",["order_nottoday"]="не сегодня",
+            ["order_clean_action"]="Убрать лишнее",["order_clean_left"]="Оставить",["order_freed"]="освободим ~{0} МБ",
+            ["order_folders"]="Папки",["order_saved_folders"]="Сохранённые папки",["order_no_folders"]="Сохранённых папок пока нет",
+            ["order_folder_all"]="Открыть всё",["order_folder_collapse"]="Свернуть",["order_folder_close"]="Закрыть в папку",["order_folder_out"]="Убрать из папки",
+            ["order_folder_del"]="Удалить папку",["order_folder_new"]="Новая папка",
+            ["order_domain_group"]="Собрать домен «{0}» в папку ({1})",["order_domain_tab"]="Собрать вкладки с домена {0}",
+            ["order_kids_title"]="Родительский контроль",["order_kids_text"]="Сайт не входит в список разрешённых в пространстве «Дети».",
+            ["order_kids_back"]="Назад",["order_rule_learned"]="Правило сохранено: {0} → {1}",
+            ["order_rules"]="Правила папок",["order_rule_forget"]="Забыть",
+            ["order_space_delete"]="Удалить пространство",["order_kid_allowed"]="Разрешённые сайты (через запятую)",
+            ["order_kid_toggle"]="Детский режим (белый список, без рекламы)",["order_hint"]="1–9 — выбор · Esc — закрыть · Ctrl+Space — следующее пространство",["order_space_icon"]="Иконка",["order_space_color"]="Цвет",["order_spaces_empty"]="Пространств пока нет",["order_spaces_empty_sub"]="Создайте первое — своё пространство для работы, отдыха или детей: свои вкладки, папки, тема, обои и поисковик.",
+        },
+        ["en"]=new Dictionary<string,string> {
+            ["order_title"]="Order",["order_spaces"]="Spaces",["order_planet_tip"]="Spaces",
+            ["order_modal_title"]="Which space should we pick?",
+            ["order_modal_sub"]="Each space has its own theme, accent, wallpaper, search engine and set of tabs.",
+            ["order_space_current"]="current",["order_space_new"]="New space",["order_space_create"]="Create space",
+            ["order_clean_banner"]="Maybe close some?",["order_dupes"]="duplicates",["order_sleep"]="sleeping",["order_nottoday"]="not today",
+            ["order_clean_action"]="Clean up",["order_clean_left"]="Keep them",["order_freed"]="free ~{0} MB",
+            ["order_folders"]="Folders",["order_saved_folders"]="Saved folders",["order_no_folders"]="No saved folders yet",
+            ["order_folder_all"]="Open all",["order_folder_collapse"]="Collapse",["order_folder_close"]="Close into folder",["order_folder_out"]="Remove from folder",
+            ["order_folder_del"]="Delete folder",["order_folder_new"]="New folder",
+            ["order_domain_group"]="Collect {0} tabs into a folder ({1})",["order_domain_tab"]="Collect tabs from {0}",
+            ["order_kids_title"]="Parental controls",["order_kids_text"]="This site is not on the allowed list in the Kids space.",
+            ["order_kids_back"]="Back",["order_rule_learned"]="Rule saved: {0} → {1}",
+            ["order_rules"]="Folder rules",["order_rule_forget"]="Forget",
+            ["order_space_delete"]="Delete space",["order_kid_allowed"]="Allowed sites (comma separated)",
+            ["order_kid_toggle"]="Kids mode (allow-list, no ads)",["order_hint"]="1–9 — pick · Esc — close · Ctrl+Space — next space",["order_space_icon"]="Icon",["order_space_color"]="Color",["order_spaces_empty"]="No spaces yet",["order_spaces_empty_sub"]="Create your first — a space for work, rest or kids: its own tabs, folders, theme, wallpaper and search engine.",
+        },
+        ["uk"]=new Dictionary<string,string> {
+            ["order_title"]="Порядок",["order_spaces"]="Простори",["order_planet_tip"]="Простори",
+            ["order_modal_title"]="Який простір обрати?",
+            ["order_modal_sub"]="У кожного — своя тема, акцент, шпалери, пошуковик і набір вкладок.",
+            ["order_space_current"]="зараз",["order_space_new"]="Новий простір",["order_space_create"]="Створити простір",
+            ["order_clean_banner"]="Може закриємо?",["order_dupes"]="дублікати",["order_sleep"]="сплячі",["order_nottoday"]="не сьогодні",
+            ["order_clean_action"]="Прибрати зайве",["order_clean_left"]="Залишити",["order_freed"]="звільнимо ~{0} МБ",
+            ["order_folders"]="Папки",["order_saved_folders"]="Збережені папки",["order_no_folders"]="Збережених папок ще немає",
+            ["order_folder_all"]="Відкрити все",["order_folder_collapse"]="Згорнути",["order_folder_close"]="Закрити в папку",["order_folder_out"]="Прибрати з папки",
+            ["order_folder_del"]="Видалити папку",["order_folder_new"]="Нова папка",
+            ["order_domain_group"]="Зібрати домен «{0}» у папку ({1})",["order_domain_tab"]="Зібрати вкладки з домену {0}",
+            ["order_kids_title"]="Батьківський контроль",["order_kids_text"]="Сайт не входить до списку дозволених у просторі «Діти».",
+            ["order_kids_back"]="Назад",["order_rule_learned"]="Правило збережено: {0} → {1}",
+            ["order_rules"]="Правила папок",["order_rule_forget"]="Забути",
+            ["order_space_delete"]="Видалити простір",["order_kid_allowed"]="Дозволені сайти (через кому)",
+            ["order_kid_toggle"]="Дитячий режим (білий список, без реклами)",["order_hint"]="1–9 — вибір · Esc — закрити · Ctrl+Space — наступний простір",["order_space_icon"]="Іконка",["order_space_color"]="Колір",["order_spaces_empty"]="Просторів ще немає",["order_spaces_empty_sub"]="Створіть перший — свій простір для роботи, відпочинку чи дітей: свої вкладки, папки, тема, шпалери й пошуковик.",
+        },
+        ["kk"]=new Dictionary<string,string> {
+            ["order_title"]="Тәртіп",["order_spaces"]="Кеңістіктер",["order_planet_tip"]="Кеңістіктер",
+            ["order_modal_title"]="Қандай кеңістік таңдаймыз?",
+            ["order_modal_sub"]="Әрбірінің өз тақырыбы, екпіні, тұсқағазы, іздеу жүйесі және қойындылары бар.",
+            ["order_space_current"]="қазір",["order_space_new"]="Жаңа кеңістік",["order_space_create"]="Кеңістік жасау",
+            ["order_clean_banner"]="Жабамыз ба?",["order_dupes"]="көшірмелер",["order_sleep"]="ұйықтағандар",["order_nottoday"]="бүгін емес",
+            ["order_clean_action"]="Артығын тазалау",["order_clean_left"]="Қалдыру",["order_freed"]="~{0} МБ босатамыз",
+            ["order_folders"]="Қалталар",["order_saved_folders"]="Сақталған қалталар",["order_no_folders"]="Әзірге сақталған қалта жоқ",
+            ["order_folder_all"]="Бәрін ашу",["order_folder_collapse"]="Жинау",["order_folder_close"]="Қалтаға жабу",["order_folder_out"]="Қалтадан шығару",
+            ["order_folder_del"]="Қалтаны жою",["order_folder_new"]="Жаңа қалта",
+            ["order_domain_group"]="«{0}» доменін қалтаға жинақтау ({1})",["order_domain_tab"]="{0} доменінен қойындыларды жинау",
+            ["order_kids_title"]="Ата-аналық бақылау",["order_kids_text"]="Сайт «Балалар» кеңістігінің рұқсат етілген тізімінде жоқ.",
+            ["order_kids_back"]="Артқа",["order_rule_learned"]="Ереже сақталды: {0} → {1}",
+            ["order_rules"]="Қалта ережелері",["order_rule_forget"]="Ұмыту",
+            ["order_space_delete"]="Кеңістікті жою",["order_kid_allowed"]="Рұқсат етілген сайттар (үтір арқылы)",
+            ["order_kid_toggle"]="Балалар режимі (ақ тізім, жарнамасыз)",["order_hint"]="1–9 — таңдау · Esc — жабу · Ctrl+Space — келесі кеңістік",["order_space_icon"]="Белгіше",["order_space_color"]="Түс",["order_spaces_empty"]="Кеңістік әзірге жоқ",["order_spaces_empty_sub"]="Біріншісін жасаңыз — жұмыс, демалыс немесе балаларға арналған кеңістік: өз қойындыларыңыз, қалталарыңыз, тақырып, тұсқағаз және іздеу жүйесі.",
+        },
+        ["de"]=new Dictionary<string,string> {
+            ["order_title"]="Ordnung",["order_spaces"]="Spaces",["order_planet_tip"]="Spaces",
+            ["order_modal_title"]="Welchen Space wählen?",
+            ["order_modal_sub"]="Jeder Space hat eigenes Thema, Akzent, Wallpaper, Suchmaschine und Tabs.",
+            ["order_space_current"]="aktuell",["order_space_new"]="Neuer Space",["order_space_create"]="Space erstellen",
+            ["order_clean_banner"]="Vielleicht aufräumen?",["order_dupes"]="Duplikate",["order_sleep"]="schlafende",["order_nottoday"]="heute nicht",
+            ["order_clean_action"]="Aufräumen",["order_clean_left"]="Behalten",["order_freed"]="ca. ~{0} MB freigeben",
+            ["order_folders"]="Ordner",["order_saved_folders"]="Gespeicherte Ordner",["order_no_folders"]="Noch keine gespeicherten Ordner",
+            ["order_folder_all"]="Alle öffnen",["order_folder_collapse"]="Einklappen",["order_folder_close"]="In Ordner schließen",["order_folder_out"]="Aus Ordner entfernen",
+            ["order_folder_del"]="Ordner löschen",["order_folder_new"]="Neuer Ordner",
+            ["order_domain_group"]="Domain „{0}“ in Ordner sammeln ({1})",["order_domain_tab"]="Tabs von {0} sammeln",
+            ["order_kids_title"]="Kindersicherung",["order_kids_text"]="Diese Website steht im Space „Kinder“ nicht auf der erlaubten Liste.",
+            ["order_kids_back"]="Zurück",["order_rule_learned"]="Regel gespeichert: {0} → {1}",
+            ["order_rules"]="Ordner-Regeln",["order_rule_forget"]="Vergessen",
+            ["order_space_delete"]="Space löschen",["order_kid_allowed"]="Erlaubte Seiten (kommagetrennt)",
+            ["order_kid_toggle"]="Kindermodus (Whitelist, keine Werbung)",["order_hint"]="1–9 — wählen · Esc — schließen · Ctrl+Space — nächster Space",["order_space_icon"]="Symbol",["order_space_color"]="Farbe",["order_spaces_empty"]="Noch keine Spaces",["order_spaces_empty_sub"]="Erstellen Sie den ersten — einen Space für Arbeit, Erholung oder Kinder: eigene Tabs, Ordner, Thema, Hintergrund und Suchmaschine.",
+        },
     };
     public static string T(string key) {
         if(Current!="ru" && Dict.TryGetValue(Current,out var d) && d.TryGetValue(key,out var val)) return val;
         if(Ru.TryGetValue(key,out var ruVal)) return ruVal;
+        if(OrderDict.TryGetValue(Current,out var od) && od.TryGetValue(key,out var oval)) return oval;
+        if(OrderDict.TryGetValue("ru",out var oru) && oru.TryGetValue(key,out var oruVal)) return oruVal;
         return key;
     }
     public static string CultureFor(string code) {
         var found=Languages.FirstOrDefault(x=>x.Code==code);
         return string.IsNullOrEmpty(found.Culture)?"ru-RU":found.Culture;
     }
+ }
+
+ public sealed class SpaceDef {
+    public List<Link> Pins {get;set;}
+    public List<string> PinnedSites {get;set;}=new List<string>();
+    public int Id {get;set;}
+    public string Name {get;set;}="";
+    public string Emoji {get;set;}="";
+    public string Color {get;set;}="#FFCF36";
+    public int AppTheme {get;set;}=2;    // 0 светлая, 1 тёмная, 2 системная
+    public int AccentIndex {get;set;}=0;
+    public int Theme {get;set;}=0;       // 0 Долина, 1 Мёд, 2 Графит, 3 свой фон
+    public string CustomWallpaper {get;set;}="";
+    public int Engine {get;set;}=0;
+    public bool KidsMode {get;set;}=false;
+    public List<string> AllowedDomains {get;set;}=new List<string>();
+ }
+
+ public sealed class FolderDef {
+    public int Id {get;set;}
+    public int SpaceId {get;set;}
+    public string Name {get;set;}="";
+    public string Color {get;set;}="#8E6CEF";
+    public List<string> Urls {get;set;}=new List<string>();   // сохранённые вкладки закрытой папки
+ }
+
+ public sealed class OrderRule {
+    public string Domain {get;set;}="";
+    public int FolderId {get;set;}
+ }
+
+ public sealed class OrderSessionItem {
+    public string Url {get;set;}="";
+    public string Title {get;set;}="";
+    public bool Pinned {get;set;}
+    public int SpaceId {get;set;}
+    public int FolderId {get;set;}
+    public long LastActive {get;set;}
  }
 
  public sealed class Preferences {
@@ -1162,7 +1484,7 @@ namespace StenBrowser {
     // Search & start page wallpaper
     public int Engine {get;set;}
     public string CustomSearchUrl {get;set;}="";
-    public int Theme {get;set;} // 0 = Долина, 1 = Мёд, 2 = Графит, 3 = Свой фон
+    public int Theme {get;set;} // 0 = Долина, 1 = Мёд, 2 = Графит, 3 = Свой фон, 4 = Сумерки, 5 = Север
     public string CustomWallpaper {get;set;}="";
     public int WallpaperDim {get;set;}=15;
     public bool Clock {get;set;}=true;
@@ -1171,6 +1493,10 @@ namespace StenBrowser {
     public bool ShowGreeting {get;set;}=false;
     public string CustomGreeting {get;set;}="";
     public bool Shortcuts {get;set;}=true;
+    public bool ShowShortcutLabels {get;set;}=true;
+    public bool ShowDate {get;set;}=true;
+    public bool ShowHomeLogo {get;set;}=true;
+    public bool HomeMotion {get;set;}=true;
     public bool Restore {get;set;}
     public bool Maximized {get;set;}=true;
     public double Width {get;set;}=1260;
@@ -1240,6 +1566,32 @@ namespace StenBrowser {
     public List<Link> History {get;set;}=new List<Link>();
     public List<Link> Marks {get;set;}=new List<Link>();
 
+    // Order («Порядок»)
+    public int OrderCleanupThreshold {get;set;}=15;
+    public bool AutoFolders {get;set;}=true;
+    public bool OrderSuggestions {get;set;}=true;
+    public bool OrderShowFreedMb {get;set;}=true;
+    public bool OrderShowPlanet {get;set;}=true;
+    public List<SpaceDef> Spaces {get;set;}=new List<SpaceDef>();
+    public List<FolderDef> OrderFolders {get;set;}=new List<FolderDef>();
+    public List<OrderRule> OrderRules {get;set;}=new List<OrderRule>();
+    public List<OrderSessionItem> OrderSession {get;set;}=new List<OrderSessionItem>();
+    public int CurrentSpaceId {get;set;}
+    public bool OrderPrefsInit {get;set;}=true;
+
+    // Tor («Окно Tor»)
+    public string TorExePath {get;set;}="";
+    public string TorBridges {get;set;}="";
+    public int TorSocksPort {get;set;}=9050;
+    public int TorControlPort {get;set;}=9051;
+    public bool TorAutoStart {get;set;}=true;
+    public bool TorLocalBridges {get;set;}=true;
+    public bool TorScripts {get;set;}=true;
+    public bool TorBlockPopups {get;set;}=true;
+    public bool TorBlockDownloads {get;set;}
+    public int TorWallpaper {get;set;}=4; // -1 follows the ordinary start page
+    public int TorEngine {get;set;}=-1; // -1 uses DuckDuckGo's onion service
+
     public static List<Link> Defaults() => new List<Link> {
         new Link("YouTube","https://www.youtube.com/","youtube"),
         new Link("Яндекс","https://ya.ru/","ya"),
@@ -1260,7 +1612,7 @@ namespace StenBrowser {
     public void Normalize() {
         if (string.IsNullOrEmpty(Language) || !Loc.Languages.Any(x=>x.Code==Language)) Language="ru";
         if (string.IsNullOrEmpty(TranslateTarget) || !Loc.TranslateLanguages.Any(x=>x.Code==TranslateTarget)) TranslateTarget=Language;
-        if (Theme<0 || Theme>3) Theme=0;
+        if (Theme<0 || Theme>5) Theme=0;
         if (AppTheme<0 || AppTheme>2) AppTheme=2;
         if (AccentIndex<0 || AccentIndex>6) AccentIndex=0;
         if (CornerStyle<0 || CornerStyle>2) CornerStyle=1;
@@ -1289,6 +1641,45 @@ namespace StenBrowser {
         Pins=Pins??Defaults();
         History=History??new List<Link>();
         Marks=Marks??new List<Link>();
+        if(!OrderPrefsInit) {
+            OrderCleanupThreshold=15;
+            AutoFolders=true;OrderSuggestions=true;OrderShowFreedMb=true;OrderShowPlanet=true;
+            OrderPrefsInit=true;
+        }
+        if(OrderCleanupThreshold<0) OrderCleanupThreshold=0;
+        if(OrderCleanupThreshold>50) OrderCleanupThreshold=50;
+        if(TorWallpaper!=-1 && TorWallpaper!=2 && TorWallpaper!=4 && TorWallpaper!=5) TorWallpaper=4;
+        if(TorEngine < -1 || TorEngine>=Addresses.Engines.Length) TorEngine=-1;
+        if(TorSocksPort<1024 || TorSocksPort>65535) TorSocksPort=9050;
+        if(TorControlPort<1024 || TorControlPort>65535) TorControlPort=9051;
+        TorExePath=(TorExePath??"").Trim();
+        TorBridges=(TorBridges??"").Replace("\r\n","\n");
+        Spaces=Spaces??new List<SpaceDef>();
+        OrderFolders=OrderFolders??new List<FolderDef>();
+        OrderRules=OrderRules??new List<OrderRule>();
+        OrderSession=OrderSession??new List<OrderSessionItem>();
+        foreach(var sp in Spaces) {
+            if(sp.Pins==null)sp.Pins=Pins.Select(p=>new Link(p.Name,p.Url,p.Kind)).ToList();
+            if(sp.PinnedSites==null)sp.PinnedSites=new List<string>();
+            sp.AllowedDomains=sp.AllowedDomains??new List<string>();
+            if(sp.Id<=0) sp.Id=(Spaces.Count==0?1:Spaces.Max(x=>x.Id)+1);
+            if(string.IsNullOrWhiteSpace(sp.Name)) sp.Name=Loc.T("order_space_new");
+            if(string.IsNullOrWhiteSpace(sp.Color)) sp.Color="#FFCF36";
+        }
+        foreach(var f in OrderFolders) {
+            f.Urls=f.Urls??new List<string>();
+            if(f.Id<=0) f.Id=(OrderFolders.Count==0?1:OrderFolders.Max(x=>x.Id)+1);
+            if(string.IsNullOrWhiteSpace(f.Name)) f.Name=Loc.T("order_folder_new");
+            if(string.IsNullOrWhiteSpace(f.Color)) f.Color="#8E6CEF";
+        }
+        OrderRules=OrderRules.Where(r=>r!=null && !string.IsNullOrWhiteSpace(r.Domain) && r.FolderId>0).ToList();
+        OrderSession=OrderSession.Where(x=>x!=null && !string.IsNullOrWhiteSpace(x.Url)).ToList();
+        var okFolders=new HashSet<int>(OrderFolders.Select(f=>f.Id));
+        foreach(var item in OrderSession) if(item.FolderId!=0 && !okFolders.Contains(item.FolderId)) item.FolderId=0;
+        if(Spaces.Count>0) {
+            if(CurrentSpaceId<=0 || !Spaces.Any(s=>s.Id==CurrentSpaceId)) CurrentSpaceId=Spaces[0].Id;
+            Pins=Spaces.First(sp=>sp.Id==CurrentSpaceId).Pins;
+        } else CurrentSpaceId=0;
     }
     public void ResetDefaults(bool keepBookmarks) {
         var marks=keepBookmarks?new List<Link>(Marks):new List<Link>();
@@ -1301,6 +1692,11 @@ namespace StenBrowser {
         AppTheme=fresh.AppTheme; AccentIndex=fresh.AccentIndex; CornerStyle=fresh.CornerStyle;
         FontIndex=fresh.FontIndex; UiScale=fresh.UiScale; TabWidthMode=fresh.TabWidthMode;
         Clock=fresh.Clock; Clock24=fresh.Clock24; ShowSeconds=fresh.ShowSeconds;
+        ShowShortcutLabels=fresh.ShowShortcutLabels; ShowDate=fresh.ShowDate;
+        ShowHomeLogo=fresh.ShowHomeLogo; HomeMotion=fresh.HomeMotion;
+        TorAutoStart=fresh.TorAutoStart; TorLocalBridges=fresh.TorLocalBridges; TorScripts=fresh.TorScripts;
+        TorBlockPopups=fresh.TorBlockPopups; TorBlockDownloads=fresh.TorBlockDownloads;
+        TorWallpaper=fresh.TorWallpaper; TorEngine=fresh.TorEngine;
         ShowGreeting=fresh.ShowGreeting; CustomGreeting=fresh.CustomGreeting;
         Shortcuts=fresh.Shortcuts; Restore=fresh.Restore;
         ShowHome=fresh.ShowHome; ShowBookmarksBar=fresh.ShowBookmarksBar; ShowOpenFile=fresh.ShowOpenFile;
@@ -1316,9 +1712,15 @@ namespace StenBrowser {
         TrackingLevel=fresh.TrackingLevel;
         DownloadDir=fresh.DownloadDir; AskDownloadPath=fresh.AskDownloadPath; OpenDownloadsOnStart=fresh.OpenDownloadsOnStart; OpenFilesInNewTab=fresh.OpenFilesInNewTab;
         EnabledPlugins=fresh.EnabledPlugins; CustomPlugins=new List<PluginItem>();
+        OrderCleanupThreshold=15;AutoFolders=true;OrderSuggestions=true;OrderShowFreedMb=true;OrderShowPlanet=true;
+        Spaces=new List<SpaceDef>();OrderFolders=new List<FolderDef>();OrderRules=new List<OrderRule>();OrderSession=new List<OrderSessionItem>();
+        CurrentSpaceId=0;
         Marks=marks; Pins=pins; History=history;
+        Normalize();
     }
     public void Save() {
+        var activeSpace=Spaces.FirstOrDefault(sp=>sp.Id==CurrentSpaceId);
+        if(activeSpace!=null)activeSpace.Pins=Pins;
         string tmp=FileName+"."+Guid.NewGuid().ToString("N")+".tmp";
         File.WriteAllText(tmp,Serializer().Serialize(this),Encoding.UTF8);
         if (File.Exists(FileName)) File.Replace(tmp,FileName,null); else File.Move(tmp,FileName);
@@ -1452,6 +1854,19 @@ namespace StenBrowser {
     }
     public static string TranslateUrlMyMemory(string text,string targetLang) {
         return "https://api.mymemory.translated.net/get?q="+Uri.EscapeDataString(text)+"&langpair=autodetect|"+Uri.EscapeDataString(targetLang);
+    }
+    public static string EngineName(int engine) => engine<0?"DuckDuckGo .onion":Engines[engine];
+    public static string ResolveTor(string input,int engine) {
+        var value=(input??"").Trim();
+        if(value.Length==0 || value.Length>16000 || value.Any(Char.IsControl)) return null;
+        // Many onion services offer HTTP only. Respect an explicit scheme.
+        if(Regex.IsMatch(value,@"^[a-z2-7]{56}\.onion(?=[:/?#]|$)",RegexOptions.IgnoreCase))
+            return Web("http://"+value);
+        var web=Web(value);
+        if(web!=null) return web;
+        if(value.Contains("://") || value.Contains("\\") || Regex.IsMatch(value,@"^(?:javascript|data|file|mailto|about|vbscript):",RegexOptions.IgnoreCase))return null;
+        const string onion="https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion/?q={q}";
+        return Resolve(value,engine,engine<0?onion:null);
     }
     public static string Resolve(string input,int engine,string customSearch=null) {
         string value=(input??"").Trim();

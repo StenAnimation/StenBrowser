@@ -906,6 +906,7 @@ public class MainActivity extends Activity {
         int oldIdx = prevTabIdx;
         prevTabIdx = idx;
         currentIdx = idx;
+        detachSplit();
         webContainer.removeAllViews();
         Tab t = tabs.get(idx);
         webContainer.addView(t.web, new FrameLayout.LayoutParams(
@@ -929,7 +930,13 @@ public class MainActivity extends Activity {
     private void closeTab(int idx) {
         if (idx < 0 || idx >= tabs.size()) return;
         hideSuggestions();
+        detachSplit();
         Tab removed = tabs.remove(idx);
+        if (savable(removed)) {
+            closedUrls.add(0, removed.url);
+            if (closedUrls.size() > 30) closedUrls.remove(30);
+        }
+        webContainer.removeView(removed.web);
         try {
             if (removed.isPrivate) removed.web.clearCache(true);
             removed.web.animate().cancel();
@@ -1463,6 +1470,141 @@ public class MainActivity extends Activity {
         dlg.show();
     }
 
+    private final List<String> closedUrls = new ArrayList<>();
+    private LinearLayout split;
+
+    private static boolean savable(Tab t) {
+        return t != null && !t.isPrivate && t.url != null &&
+                (t.url.startsWith("https://") || t.url.startsWith("http://")) && !AppData.HOME_URL.equals(t.url);
+    }
+
+    private void detachSplit() {
+        if (split == null) return;
+        split.removeAllViews();
+        webContainer.removeView(split);
+        split = null;
+    }
+
+    private void toggleSplit() {
+        if (split != null) { selectTab(currentIdx); return; }
+        Tab left = activeTab();
+        List<Tab> others = new ArrayList<>(tabs);
+        others.remove(left);
+        if (others.isEmpty()) { toast("Откройте вторую вкладку"); return; }
+        String[] names = new String[others.size()];
+        for (int i=0;i<names.length;i++) names[i] = others.get(i).title;
+        new AlertDialog.Builder(this).setTitle("Вторая страница").setItems(names,(dialog,i)-> {
+            if (left != activeTab() || !tabs.contains(others.get(i))) return;
+            webContainer.removeAllViews();
+            split = new LinearLayout(this);
+            split.setBackgroundColor(prefs.accent());
+            WebView right = others.get(i).web;
+            split.addView(left.web,new LinearLayout.LayoutParams(0,-1,1));
+            View divider = new View(this);
+            split.addView(divider,new LinearLayout.LayoutParams(UiKit.dp(this,8),-1));
+            split.addView(right,new LinearLayout.LayoutParams(0,-1,1));
+            divider.setOnTouchListener((v,e)->{
+                if (e.getActionMasked()==android.view.MotionEvent.ACTION_MOVE && split.getWidth()>0) {
+                    float fraction=Math.max(.2f,Math.min(.8f,(v.getLeft()+e.getX())/split.getWidth()));
+                    ((LinearLayout.LayoutParams)left.web.getLayoutParams()).weight=fraction;
+                    ((LinearLayout.LayoutParams)right.getLayoutParams()).weight=1-fraction;
+                    split.requestLayout();
+                }
+                return true;
+            });
+            webContainer.addView(split,new FrameLayout.LayoutParams(-1,-1));
+        }).show();
+    }
+
+    private void askName(String title, java.util.function.Consumer<String> action) {
+        EditText input = new EditText(this);
+        input.setSingleLine();
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(50)});
+        new AlertDialog.Builder(this).setTitle(title).setView(input).setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(android.R.string.ok,(d,w)->{
+                String name=input.getText().toString().trim();
+                if (!name.isEmpty()) action.accept(name);
+            }).show();
+    }
+
+    private void spacesDialog() {
+        List<String> items = new ArrayList<>(prefs.spaces);
+        items.add("＋ Создать пространство");
+        new AlertDialog.Builder(this).setTitle("Пространства · "+prefs.space)
+            .setItems(items.toArray(new String[0]),(d,i)->{
+                if(i==prefs.spaces.size()) askName("Новое пространство",this::switchSpace);
+                else switchSpace(items.get(i));
+            }).show();
+    }
+
+    private void switchSpace(String name) {
+        if(name.equals(prefs.space))return;
+        if(tabs.stream().anyMatch(t->t.isPrivate)) {
+            new AlertDialog.Builder(this).setMessage("При переходе приватные вкладки закроются. Продолжить?")
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(android.R.string.ok,(d,w)->activateSpace(name)).show();
+        } else activateSpace(name);
+    }
+
+    private void activateSpace(String name) {
+        hideSuggestions();closeFind();detachSplit();saveSession();
+        webContainer.removeAllViews();
+        for(Tab tab:tabs) {tab.web.stopLoading();tab.web.setWebViewClient(new WebViewClient());tab.web.setWebChromeClient(null);tab.web.destroy();}
+        tabs.clear();closedUrls.clear();currentIdx=prevTabIdx=-1;
+        prefs.activate(name);
+        if(prefs.restoreTabs)for(String url:new ArrayList<>(prefs.savedTabs))createTab(url,false,false);
+        if(tabs.isEmpty())createTab(AppData.HOME_URL,false,true);
+        else selectTab(tabs.size()-1);
+    }
+
+    private void foldersDialog() {
+        List<String> names=prefs.folders();
+        names.add("＋ Сохранить открытые сайты");
+        new AlertDialog.Builder(this).setTitle("Папки · "+prefs.space)
+            .setItems(names.toArray(new String[0]),(d,i)->{
+                if(i==names.size()-1) {
+                    List<String> urls=new ArrayList<>();
+                    for(Tab t:tabs)if(savable(t) && !urls.contains(t.url))urls.add(t.url);
+                    if(urls.isEmpty()){toast("Нет обычных сайтов для сохранения");return;}
+                    askName("Название папки",name->{
+                        List<String> all=prefs.folder(name);
+                        for(String url:urls)if(!all.contains(url))all.add(url);
+                        prefs.putFolder(name,all);
+                    });
+                    return;
+                }
+                String name=names.get(i);
+                List<String> urls=prefs.folder(name);
+                new AlertDialog.Builder(this).setTitle(name+" · "+urls.size())
+                    .setItems(new String[]{"Открыть все","Добавить текущую страницу","Удалить папку"},(a,k)->{
+                        if(k==0){for(String url:urls)createTab(url,false,false);selectTab(tabs.size()-1);}
+                        if(k==1 && savable(activeTab()) && !urls.contains(activeTab().url)){
+                            urls.add(activeTab().url);prefs.putFolder(name,urls);
+                        }
+                        if(k==2)new AlertDialog.Builder(this).setMessage("Удалить папку «"+name+"»?")
+                            .setPositiveButton(android.R.string.ok,(b,c)->prefs.putFolder(name,new ArrayList<>()))
+                            .setNegativeButton(android.R.string.cancel,null).show();
+                    }).show();
+            }).show();
+    }
+
+    @Override public boolean dispatchKeyShortcutEvent(KeyEvent event) {
+        if (event.isCtrlPressed() && event.getAction()==KeyEvent.ACTION_DOWN) {
+            switch(event.getKeyCode()) {
+                case KeyEvent.KEYCODE_T:
+                    if(event.isAltPressed())startActivity(new Intent(this,TorActivity.class));
+                    else if(event.isShiftPressed()){if(!closedUrls.isEmpty())createTab(closedUrls.remove(0),false,true);}
+                    else createTab(AppData.HOME_URL,false,true);
+                    return true;
+                case KeyEvent.KEYCODE_W: closeTab(currentIdx);return true;
+                case KeyEvent.KEYCODE_TAB: if(!tabs.isEmpty())selectTab((currentIdx+tabs.size()+(event.isShiftPressed()?-1:1))%tabs.size());return true;
+                case KeyEvent.KEYCODE_SPACE: spacesDialog();return true;
+                case KeyEvent.KEYCODE_S: if(event.isShiftPressed()){toggleSplit();return true;}break;
+            }
+        }
+        return super.dispatchKeyShortcutEvent(event);
+    }
+
     private void showMenuDialog() {
         Tab t = activeTab();
         boolean bookmarked = t != null && prefs.isBookmarked(t.url);
@@ -1471,6 +1613,7 @@ public class MainActivity extends Activity {
         String[] items = {
                 "＋  " + tr("new_tab"),
                 "🕵  " + tr("private_tab"),
+                "◉  StenBrowser Tor",
                 (bookmarked ? "★  " : "☆  ") + tr("bookmark_add"),
                 "📑  " + tr("bookmarks"),
                 "🕘  " + tr("history"),
@@ -1484,12 +1627,17 @@ public class MainActivity extends Activity {
                 "⌘  " + tr("console"),
                 "↗  " + tr("share"),
                 "⚙  " + tr("settings"),
+                "◈  Пространства · " + prefs.space,
+                "▤  Папки вкладок",
+                split == null ? "◫  Два сайта рядом" : "◫  Завершить разделение",
+                "↶  Вернуть закрытую вкладку",
         };
 
         new AlertDialog.Builder(this)
                 .setTitle("StenBrowser v" + AppData.APP_VERSION)
                 .setItems(items, (d, which) -> {
-                    switch (which) {
+                    int action = which==2 ? 15 : (which>2 && which<=15 ? which-1 : which);
+                    switch (action) {
                         case 0: createTab(AppData.HOME_URL, false, true); break;
                         case 1: createTab(AppData.HOME_URL, true, true); break;
                         case 2:
@@ -1538,6 +1686,12 @@ public class MainActivity extends Activity {
                             }
                             break;
                         case 14: showSettingsDialog(); break;
+                        case 15: startActivity(new Intent(this, TorActivity.class)); break;
+                        case 16: spacesDialog(); break;
+                        case 17: foldersDialog(); break;
+                        case 18: toggleSplit(); break;
+                        case 19: if (!closedUrls.isEmpty()) createTab(closedUrls.remove(0), false, true);
+                                 else toast("Нет закрытых вкладок"); break;
                     }
                 })
                 .show();
@@ -1709,7 +1863,7 @@ public class MainActivity extends Activity {
         Button btnWall = new Button(this);
         btnWall.setAllCaps(false);
         btnWall.setTypeface(UiKit.fontMedium(this));
-        String[] wallNames = { tr("wall_valley"), tr("wall_yellow"), tr("wall_dark"), tr("wall_custom") };
+        String[] wallNames = { tr("wall_valley"), tr("wall_yellow"), tr("wall_dark"), tr("wall_custom"), "Сумерки", "Север" };
         btnWall.setText(tr("wallpaper") + ": " + wallNames[prefs.wallpaperMode]);
         btnWall.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle(tr("wallpaper"))
@@ -1822,6 +1976,17 @@ public class MainActivity extends Activity {
     }
 
     /* ================= UPDATE CHECK ================= */
+    static boolean isNewerVersion(String remote) {
+        if (!remote.matches("[0-9]{1,8}(\\.[0-9]{1,8}){1,3}")) return false;
+        String[] installed=AppData.APP_VERSION.split("\\."), available=remote.split("\\.");
+        for(int i=0;i<Math.max(installed.length,available.length);i++) {
+            int a=i<installed.length?Integer.parseInt(installed[i]):0;
+            int b=i<available.length?Integer.parseInt(available[i]):0;
+            if(a!=b)return b>a;
+        }
+        return false;
+    }
+
     private void checkForUpdates(final boolean manual) {
         new Thread(() -> {
             HttpURLConnection conn = null;
@@ -1835,7 +2000,7 @@ public class MainActivity extends Activity {
                     br.close();
                     if (remote != null) {
                         remote = remote.trim().replaceFirst("^v", "");
-                        if (!remote.isEmpty() && !remote.equals(AppData.APP_VERSION)) {
+                        if (isNewerVersion(remote)) {
                             final String ver = remote;
                             main.post(() -> {
                                 updateText.setText(tr("update_avail") + ": v" + ver);

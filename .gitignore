@@ -1,0 +1,24 @@
+# Windows
+/build/
+/webview/
+/webview.zip
+.vs/
+*.user
+*.suo
+*.pdb
+# Android
+.gradle/
+.idea/
+**/build/
+local.properties
+*.iml
+*.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties
+# Local files
+.DS_Store
+Thumbs.db
+.env
+*.log
