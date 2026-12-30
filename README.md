@@ -1,9 +1,9 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/logo-light.svg">
-  <img alt="StenBrowser v2.0.3" src="assets/logo-light.svg" width="560">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark-2.0.3.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/logo-light-2.0.3.svg">
+  <img alt="StenBrowser v2.0.3" src="assets/logo-light-2.0.3.svg" width="560">
 </picture>
 
 <br>
